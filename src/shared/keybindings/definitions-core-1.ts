@@ -140,8 +140,7 @@ export const KEYBINDING_DEFINITION_CORE_1: readonly KeybindingDefinition[] = [
       'open',
       'close'
     ],
-    // Experimental surfaces stay unbound rather than claim terminal users’ global chords, matching workspace.openBoard.
-    defaultBindings: platformBindings([]),
+    defaultBindings: platformBindings(['Mod+Shift+H']),
     allowInTerminal: true
   },
   {

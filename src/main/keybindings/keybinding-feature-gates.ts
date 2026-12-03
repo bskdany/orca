@@ -8,7 +8,7 @@ const AGENT_DASHBOARD_OFF: readonly KeybindingActionId[] = ['dashboard.toggle']
 export function getUnavailableKeybindingActionIds(
   settings: Pick<GlobalSettings, 'experimentalAgentDashboardPopout'> | null | undefined
 ): readonly KeybindingActionId[] {
-  return settings?.experimentalAgentDashboardPopout === true
+  return settings?.experimentalAgentDashboardPopout !== false
     ? NO_UNAVAILABLE_ACTIONS
     : AGENT_DASHBOARD_OFF
 }

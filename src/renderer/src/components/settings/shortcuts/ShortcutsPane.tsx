@@ -53,7 +53,7 @@ export function ShortcutsPane(): React.JSX.Element {
       ] as const
     }, shallow)
   const agentDashboardEnabled = useAppStore(
-    (state) => state.settings?.experimentalAgentDashboardPopout === true
+    (state) => state.settings?.experimentalAgentDashboardPopout !== false
   )
   const [recordingActionId, setRecordingActionId] = useState<KeybindingActionId | null>(null)
   const [recordingBindingIndex, setRecordingBindingIndex] = useState<number | null>(null)

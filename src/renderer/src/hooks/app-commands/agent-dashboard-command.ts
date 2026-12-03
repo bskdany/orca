@@ -18,7 +18,7 @@ export function toggleAgentDashboardFromShortcut(
 ): void {
   if (
     state.activeView === 'settings' ||
-    state.settings?.experimentalAgentDashboardPopout !== true
+    state.settings?.experimentalAgentDashboardPopout === false
   ) {
     return
   }
