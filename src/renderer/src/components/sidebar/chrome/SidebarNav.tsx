@@ -45,7 +45,8 @@ export function shouldShowSkillsButton(
 export function shouldShowAgentDashboardButton(
   settings: Partial<Pick<GlobalSettings, 'experimentalAgentDashboardPopout'>> | null | undefined
 ): boolean {
-  return settings?.experimentalAgentDashboardPopout !== false
+  void settings
+  return true
 }
 
 const AgentDashboardSidebarEntry = lazyWithRetry(

@@ -52,9 +52,7 @@ export function ShortcutsPane(): React.JSX.Element {
         policy['mobile-emulator'].state === 'enabled'
       ] as const
     }, shallow)
-  const agentDashboardEnabled = useAppStore(
-    (state) => state.settings?.experimentalAgentDashboardPopout !== false
-  )
+  const agentDashboardEnabled = true
   const [recordingActionId, setRecordingActionId] = useState<KeybindingActionId | null>(null)
   const [recordingBindingIndex, setRecordingBindingIndex] = useState<number | null>(null)
   const [disableMemory, setDisableMemory] = useState<Partial<Record<KeybindingActionId, string[]>>>(

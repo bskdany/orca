@@ -25,9 +25,7 @@ const AgentListVerdictPublisher = lazy(
 /** Isolate high-churn subscriptions from App rendering; services outlive their consuming surfaces. */
 export function AppBackgroundServices(): React.JSX.Element {
   const workspaceSessionReady = useAppStore((s) => s.workspaceSessionReady)
-  const dashboardPopoutEnabled = useAppStore(
-    (s) => s.settings?.experimentalAgentDashboardPopout === true
-  )
+  const dashboardPopoutEnabled = true
   const canPublishAgentList = Boolean(window.api.agentStatus?.publishListVerdicts)
   // The list builds on every agent update, so only a desktop with a paired phone pays for it.
   const { hasPairedDevice } = usePairedMobileDevices({ enabled: canPublishAgentList })
