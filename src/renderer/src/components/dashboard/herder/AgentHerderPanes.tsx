@@ -1,30 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Plus, X } from 'lucide-react'
-import { useAppStore } from '@/store'
-import { cn } from '@/lib/class-names'
-import { Button } from '@/components/ui/button'
 import type {
-  DashboardCard,
   DashboardRevealAgentArgs,
   DashboardSnapshot
 } from '../../../../../shared/agent-status/presentation/dashboard-snapshot'
-import { isStructuredTab } from '../../../../../shared/agent-session/view/structured-agent-session-tab'
 import {
   findSpatialNeighborPane,
-  herderGridColumns,
   isEditableElement,
-  sortHerderChats,
   type VimDirection
 } from './herder-pane-navigation'
-import { HerderPaneCard, type HerderChatEntry, type StructuredChatTab } from './HerderPaneCard'
-import { HerderHelpOverlay, HerderPickerOverlay } from './HerderOverlays'
 import {
-  focusComposerInPane,
-  loadSavedPaneIds,
-  savePaneIds,
-  scrollPaneBody,
-  useHerderVimKeys
-} from './use-herder-vim-keys'
+  buildDefaultTree,
+  collectLeaves,
+  createNodeId,
+  equalizeTree,
+  pruneInvalidLeaves,
+  removeLeaf,
+  replaceLeafTab,
+  resizeSplit,
+  splitLeaf,
+  swapLeaves,
+  type HerderLayoutNode,
+  type SplitDirection
+} from './herder-layout-tree'
+import { adjustLeafSize } from './herder-layout-resize'
+import type { HerderChatEntry } from './HerderPaneCard'
+import { HerderHelpOverlay, HerderPickerOverlay } from './HerderOverlays'
+import { HerderSplitView } from './HerderSplitView'
+import { HerderTopBar } from './HerderTopBar'
+import { focusComposerInPane, loadSavedTree, saveTree, scrollPaneBody } from './herder-pane-dom'
+import { useHerderVimKeys, type HerderKeyMode } from './use-herder-vim-keys'
+import { useHerderPaneDrag, useHerderWorkspaceChats } from './use-herder-workspace-chats'
 
 export type AgentHerderPanesProps = {
   snapshot: DashboardSnapshot
@@ -39,65 +44,14 @@ export function AgentHerderPanes({
   onClose,
   headerActions
 }: AgentHerderPanesProps): React.JSX.Element {
-  const unifiedTabsByWorktree = useAppStore((state) => state.unifiedTabsByWorktree)
-
-  const workspaceNames = useMemo(() => {
-    const names = new Map<string, string>()
-    for (const ws of snapshot.workspaces ?? []) {
-      names.set(ws.worktreeId, ws.worktreeName)
-    }
-    return names
-  }, [snapshot.workspaces])
-
-  const chats = useMemo(() => {
-    const cardsByTabId = new Map<string, DashboardCard>()
-    for (const card of snapshot.cards) {
-      cardsByTabId.set(card.tabId, card)
-    }
-    const entries: HerderChatEntry[] = []
-    for (const [worktreeId, tabs] of Object.entries(unifiedTabsByWorktree)) {
-      for (const tab of tabs) {
-        if (!isStructuredTab(tab) || !tab.agentSessionAgent) {
-          continue
-        }
-        const structuredTab: StructuredChatTab = {
-          ...tab,
-          agentSessionAgent: tab.agentSessionAgent
-        }
-        const card = cardsByTabId.get(tab.id) ?? null
-        const baseName =
-          card?.worktreeName || workspaceNames.get(worktreeId) || tab.label || worktreeId
-        const chatLabel = card?.conversationName || tab.label || ''
-        const displayName =
-          chatLabel && chatLabel !== baseName ? `${baseName} · ${chatLabel}` : baseName
-        const isYouWaiting = baseName.startsWith('[you]')
-        const bucket = isYouWaiting ? 'attention' : (card?.bucket ?? 'idle')
-        entries.push({
-          tabId: tab.id,
-          tab: structuredTab,
-          worktreeId,
-          worktreeName: displayName,
-          repoName: card?.repoName || '',
-          agent: tab.agentSessionAgent,
-          bucket,
-          stateChangedAt: card?.stateChangedAt ?? tab.createdAt ?? 0,
-          card
-        })
-      }
-    }
-    return sortHerderChats(entries)
-  }, [snapshot.cards, unifiedTabsByWorktree, workspaceNames])
-
-  const chatsByTabId = useMemo(
-    () => new Map(chats.map((chat) => [chat.tabId, chat] as const)),
-    [chats]
-  )
-
-  const [paneTabIds, setPaneTabIds] = useState<string[]>(() => loadSavedPaneIds())
-  const [userCustomized, setUserCustomized] = useState(() => loadSavedPaneIds().length > 0)
-  const [focusedIndex, setFocusedIndex] = useState(0)
+  const { chats, chatsByTabId, validTabIds } = useHerderWorkspaceChats(snapshot)
+  const [savedTree, setSavedTree] = useState<HerderLayoutNode | null>(() => loadSavedTree())
+  const [userCustomized, setUserCustomized] = useState(() => loadSavedTree() !== null)
+  const [focusedLeafId, setFocusedLeafId] = useState<string | null>(null)
   const [zoomed, setZoomed] = useState(false)
   const [insertMode, setInsertMode] = useState(false)
+  const [prefixActive, setPrefixActive] = useState(false)
+  const [resizeActive, setResizeActive] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerQuery, setPickerQuery] = useState('')
   const [pickerIndex, setPickerIndex] = useState(0)
@@ -105,127 +59,173 @@ export function AgentHerderPanes({
 
   const rootRef = useRef<HTMLDivElement | null>(null)
   const pickerInputRef = useRef<HTMLInputElement | null>(null)
-  const paneRefs = useRef(new Map<number, HTMLDivElement>())
+  const leafRefs = useRef(new Map<string, HTMLDivElement>())
 
-  const registerPaneRef = useCallback((index: number, el: HTMLDivElement | null) => {
+  const registerLeafRef = useCallback((leafId: string, el: HTMLDivElement | null) => {
     if (el) {
-      paneRefs.current.set(index, el)
+      leafRefs.current.set(leafId, el)
     } else {
-      paneRefs.current.delete(index)
+      leafRefs.current.delete(leafId)
     }
   }, [])
 
-  const effectivePaneTabIds = useMemo(() => {
-    const valid = paneTabIds.filter((id) => chatsByTabId.has(id))
-    if (userCustomized && valid.length > 0) {
-      return valid
+  const effectiveTree = useMemo(() => {
+    if (userCustomized && savedTree) {
+      const pruned = pruneInvalidLeaves(savedTree, validTabIds)
+      if (pruned) {
+        return pruned
+      }
     }
-    return chats.slice(0, 4).map((chat) => chat.tabId)
-  }, [paneTabIds, userCustomized, chatsByTabId, chats])
+    return buildDefaultTree(chats.map((c) => c.tabId))
+  }, [userCustomized, savedTree, validTabIds, chats])
 
-  useEffect(() => {
-    if (userCustomized && effectivePaneTabIds.length > 0) {
-      savePaneIds(effectivePaneTabIds)
+  const leaves = useMemo(() => collectLeaves(effectiveTree), [effectiveTree])
+  const leafIndexMap = useMemo(
+    () => new Map(leaves.map((leaf, index) => [leaf.id, index] as const)),
+    [leaves]
+  )
+  const activeLeafId = useMemo(
+    () =>
+      focusedLeafId && leafIndexMap.has(focusedLeafId) ? focusedLeafId : (leaves[0]?.id ?? null),
+    [focusedLeafId, leafIndexMap, leaves]
+  )
+
+  const commitTree = useCallback((nextTree: HerderLayoutNode | null) => {
+    setUserCustomized(true)
+    setSavedTree(nextTree)
+    if (nextTree) {
+      saveTree(nextTree)
     }
-  }, [userCustomized, effectivePaneTabIds])
+  }, [])
 
-  const clampedFocusedIndex = Math.min(focusedIndex, Math.max(0, effectivePaneTabIds.length - 1))
+  const { dragState, startDrag } = useHerderPaneDrag({
+    zoomed,
+    leafCount: leaves.length,
+    leafRefs,
+    effectiveTree,
+    onCommitTree: commitTree,
+    onFocusLeaf: setFocusedLeafId
+  })
 
-  const filteredPickerChats = useMemo(() => {
-    const q = pickerQuery.trim().toLowerCase()
-    if (!q) {
-      return chats
-    }
-    return chats.filter(
-      (chat) =>
-        chat.worktreeName.toLowerCase().includes(q) ||
-        chat.repoName.toLowerCase().includes(q) ||
-        chat.agent.toLowerCase().includes(q)
-    )
-  }, [chats, pickerQuery])
+  const findNeighborLeafId = useCallback(
+    (direction: VimDirection): string | null => {
+      if (!activeLeafId || leaves.length < 2) {
+        return null
+      }
+      const rects = leaves
+        .map((leaf, index) => {
+          const el = leafRefs.current.get(leaf.id)
+          if (!el) {
+            return null
+          }
+          const rect = el.getBoundingClientRect()
+          return { index, left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+        })
+        .filter((r): r is NonNullable<typeof r> => r !== null)
+      const nextIdx = findSpatialNeighborPane(rects, leafIndexMap.get(activeLeafId) ?? 0, direction)
+      return nextIdx !== null ? (leaves[nextIdx]?.id ?? null) : null
+    },
+    [activeLeafId, leaves, leafIndexMap]
+  )
 
   const moveFocus = useCallback(
     (direction: VimDirection, keepInsert: boolean) => {
       if (zoomed) {
         return
       }
-      const rects = Array.from(paneRefs.current.entries()).map(([index, el]) => {
-        const rect = el.getBoundingClientRect()
-        return { index, left: rect.left, top: rect.top, width: rect.width, height: rect.height }
-      })
-      const next = findSpatialNeighborPane(rects, clampedFocusedIndex, direction)
-      if (next === null) {
+      const nextId = findNeighborLeafId(direction)
+      if (!nextId) {
         return
       }
-      setFocusedIndex(next)
+      setFocusedLeafId(nextId)
       if (keepInsert) {
-        requestAnimationFrame(() => focusComposerInPane(paneRefs.current.get(next) ?? null))
+        requestAnimationFrame(() => focusComposerInPane(leafRefs.current.get(nextId) ?? null))
       }
     },
-    [zoomed, clampedFocusedIndex]
+    [zoomed, findNeighborLeafId]
   )
 
-  const addPane = useCallback(() => {
-    const used = new Set(effectivePaneTabIds)
-    const nextChat = chats.find((chat) => !used.has(chat.tabId)) ?? chats[0]
-    if (!nextChat) {
-      return
-    }
-    setZoomed(false)
-    const nextIds = [...effectivePaneTabIds, nextChat.tabId]
-    setUserCustomized(true)
-    setPaneTabIds(nextIds)
-    setFocusedIndex(nextIds.length - 1)
-  }, [effectivePaneTabIds, chats])
-
-  const closePane = useCallback(
-    (targetIndex: number) => {
-      if (effectivePaneTabIds.length <= 1) {
+  const swapInDirection = useCallback(
+    (direction: VimDirection) => {
+      if (!effectiveTree || !activeLeafId || zoomed) {
         return
       }
-      const nextIds = effectivePaneTabIds.filter((_, index) => index !== targetIndex)
-      setUserCustomized(true)
-      setPaneTabIds(nextIds)
-      setFocusedIndex(Math.min(targetIndex, nextIds.length - 1))
+      const neighborId = findNeighborLeafId(direction)
+      if (!neighborId) {
+        return
+      }
+      commitTree(swapLeaves(effectiveTree, activeLeafId, neighborId))
+      setFocusedLeafId(neighborId)
+    },
+    [effectiveTree, activeLeafId, zoomed, findNeighborLeafId, commitTree]
+  )
+
+  const handleSplitLeaf = useCallback(
+    (targetLeafId: string, direction: SplitDirection) => {
+      if (!effectiveTree) {
+        return
+      }
+      const used = new Set(leaves.map((l) => l.tabId))
+      const nextChat = chats.find((c) => !used.has(c.tabId)) ?? chats[0]
+      if (!nextChat) {
+        return
+      }
+      const newLeafId = createNodeId('leaf')
       setZoomed(false)
+      commitTree(
+        splitLeaf(effectiveTree, targetLeafId, direction, nextChat.tabId, 'after', newLeafId)
+      )
+      setFocusedLeafId(newLeafId)
     },
-    [effectivePaneTabIds]
+    [effectiveTree, leaves, chats, commitTree]
   )
 
-  const assignPickerChat = useCallback(
-    (chat: HerderChatEntry | undefined) => {
-      if (!chat) {
+  const handleCloseLeaf = useCallback(
+    (targetLeafId: string) => {
+      if (!effectiveTree || leaves.length <= 1) {
         return
       }
-      const nextIds = [...effectivePaneTabIds]
-      nextIds[clampedFocusedIndex] = chat.tabId
-      setUserCustomized(true)
-      setPaneTabIds(nextIds)
-      setPickerOpen(false)
-      setPickerQuery('')
+      const nextTree = removeLeaf(effectiveTree, targetLeafId)
+      setZoomed(false)
+      commitTree(nextTree)
+      if (targetLeafId === activeLeafId) {
+        setFocusedLeafId(collectLeaves(nextTree)[0]?.id ?? null)
+      }
     },
-    [effectivePaneTabIds, clampedFocusedIndex]
+    [effectiveTree, leaves.length, activeLeafId, commitTree]
   )
 
-  const openPicker = useCallback(() => {
+  const openPickerFor = useCallback((leafId: string) => {
+    setFocusedLeafId(leafId)
     setPickerQuery('')
     setPickerIndex(0)
     setPickerOpen(true)
     requestAnimationFrame(() => pickerInputRef.current?.focus())
   }, [])
 
-  const handleSwapAt = useCallback(
-    (index: number) => {
-      setFocusedIndex(index)
-      openPicker()
-    },
-    [openPicker]
-  )
+  const filteredPickerChats = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase()
+    return q
+      ? chats.filter(
+          (chat) =>
+            chat.worktreeName.toLowerCase().includes(q) ||
+            chat.repoName.toLowerCase().includes(q) ||
+            chat.agent.toLowerCase().includes(q)
+        )
+      : chats
+  }, [chats, pickerQuery])
 
-  const handleToggleZoomAt = useCallback((index: number) => {
-    setFocusedIndex(index)
-    setZoomed((z) => !z)
-  }, [])
+  const assignPickerChat = useCallback(
+    (chat: HerderChatEntry | undefined) => {
+      if (!chat || !effectiveTree || !activeLeafId) {
+        return
+      }
+      commitTree(replaceLeafTab(effectiveTree, activeLeafId, chat.tabId))
+      setPickerOpen(false)
+      setPickerQuery('')
+    },
+    [effectiveTree, activeLeafId, commitTree]
+  )
 
   const revealPaneChat = useCallback(
     (entry: HerderChatEntry | undefined) => {
@@ -249,9 +249,9 @@ export function AgentHerderPanes({
         return
       }
       setInsertMode(isEditableElement(event.target))
-      for (const [index, el] of paneRefs.current.entries()) {
+      for (const [leafId, el] of leafRefs.current.entries()) {
         if (el.contains(event.target as Node)) {
-          setFocusedIndex(index)
+          setFocusedLeafId(leafId)
           break
         }
       }
@@ -278,32 +278,55 @@ export function AgentHerderPanes({
     helpOpen,
     pickerOpen,
     pickerCount: filteredPickerChats.length,
-    paneCount: effectivePaneTabIds.length,
+    paneCount: leaves.length,
+    prefixActive,
+    resizeActive,
+    onSetPrefix: setPrefixActive,
+    onSetResize: setResizeActive,
     onCloseHelp: () => setHelpOpen(false),
     onOpenHelp: () => setHelpOpen(true),
     onClosePicker: () => setPickerOpen(false),
-    onOpenPicker: openPicker,
+    onOpenPicker: () => activeLeafId && openPickerFor(activeLeafId),
     onMovePicker: (delta) =>
       setPickerIndex((i) => Math.max(0, Math.min(filteredPickerChats.length - 1, i + delta))),
     onConfirmPicker: () => assignPickerChat(filteredPickerChats[pickerIndex]),
     onMoveFocus: moveFocus,
-    onSelectPane: setFocusedIndex,
-    onFocusComposer: () => focusComposerInPane(paneRefs.current.get(clampedFocusedIndex) ?? null),
+    onSwapDirection: swapInDirection,
+    onResizeDirection: (dir) =>
+      effectiveTree && activeLeafId && commitTree(adjustLeafSize(effectiveTree, activeLeafId, dir)),
+    onSelectPane: (idx) => {
+      const target = leaves[idx]
+      if (target) {
+        setFocusedLeafId(target.id)
+      }
+    },
+    onFocusComposer: () =>
+      activeLeafId && focusComposerInPane(leafRefs.current.get(activeLeafId) ?? null),
     onExitInsert: () => setInsertMode(false),
     onToggleZoom: () => setZoomed((z) => !z),
-    onAddPane: addPane,
-    onClosePane: () => closePane(clampedFocusedIndex),
-    onRevealPane: () =>
-      revealPaneChat(chatsByTabId.get(effectivePaneTabIds[clampedFocusedIndex] ?? '')),
-    onScroll: (mode) => scrollPaneBody(paneRefs.current.get(clampedFocusedIndex) ?? null, mode),
+    onSplit: (dir) => activeLeafId && handleSplitLeaf(activeLeafId, dir),
+    onEqualize: () => effectiveTree && commitTree(equalizeTree(effectiveTree)),
+    onClosePane: () => activeLeafId && handleCloseLeaf(activeLeafId),
+    onRevealPane: () => {
+      const activeLeaf = leaves.find((l) => l.id === activeLeafId)
+      if (activeLeaf) {
+        revealPaneChat(chatsByTabId.get(activeLeaf.tabId))
+      }
+    },
+    onScroll: (mode) =>
+      activeLeafId && scrollPaneBody(leafRefs.current.get(activeLeafId) ?? null, mode),
     onCloseOverlay: onClose
   })
 
-  const visibleIndices = zoomed
-    ? [clampedFocusedIndex]
-    : effectivePaneTabIds.map((_, index) => index)
-  const columns = herderGridColumns(visibleIndices.length, zoomed)
-  const rows = Math.max(1, Math.ceil(visibleIndices.length / columns))
+  const activeMode: HerderKeyMode = resizeActive
+    ? 'RESIZE'
+    : prefixActive
+      ? 'PREFIX'
+      : insertMode
+        ? 'INSERT'
+        : 'NORMAL'
+  const renderedTree =
+    (zoomed && activeLeafId ? leaves.find((l) => l.id === activeLeafId) : null) ?? effectiveTree
   const waitingCount = chats.filter((chat) => chat.bucket === 'attention').length
   const workingCount = chats.filter((chat) => chat.bucket === 'working').length
 
@@ -311,72 +334,64 @@ export function AgentHerderPanes({
     <div
       ref={rootRef}
       data-herder-panes=""
-      data-herder-modal-open={pickerOpen || helpOpen ? 'true' : undefined}
+      data-herder-modal-open={
+        pickerOpen || helpOpen || resizeActive || prefixActive ? 'true' : undefined
+      }
       className="relative flex h-full w-full min-h-0 flex-col bg-background"
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5 text-xs">
-        <span
-          className={cn(
-            'rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold',
-            insertMode ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'
-          )}
-        >
-          {insertMode ? 'INSERT' : 'NORMAL'}
-        </span>
-        <span className="font-mono text-[11px] text-amber-300">{waitingCount} waiting</span>
-        <span className="font-mono text-[11px] text-emerald-400">{workingCount} working</span>
-        <span className="font-mono text-[11px] text-muted-foreground">{chats.length} chats</span>
-        <span className="hidden truncate font-mono text-[10px] text-muted-foreground xl:inline">
-          ⌥+hjkl / Ctrl+hjkl jump · ⌥+1–9 pane · Esc normal · i type · z zoom · p swap · a/x
-          add/close · ? help
-        </span>
-        <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="xs" onClick={addPane} title="Add pane (a)">
-            <Plus className="size-3.5" />
-          </Button>
-          {headerActions}
-          <Button variant="ghost" size="icon-xs" onClick={onClose} title="Close (Esc / q)">
-            <X className="size-3.5" />
-          </Button>
-        </div>
-      </div>
+      <HerderTopBar
+        activeMode={activeMode}
+        waitingCount={waitingCount}
+        workingCount={workingCount}
+        totalCount={chats.length}
+        headerActions={headerActions}
+        onSplitRight={() => activeLeafId && handleSplitLeaf(activeLeafId, 'row')}
+        onSplitDown={() => activeLeafId && handleSplitLeaf(activeLeafId, 'col')}
+        onEqualize={() => effectiveTree && commitTree(equalizeTree(effectiveTree))}
+        onClose={onClose}
+      />
 
-      {effectivePaneTabIds.length === 0 ? (
+      {!renderedTree ? (
         <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
           No open agent chats across workspaces.
         </div>
       ) : (
-        <div
-          className="grid min-h-0 flex-1 gap-1.5 p-1.5"
-          style={{
-            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-            gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`
-          }}
-        >
-          {visibleIndices.map((index) => {
-            const entry = chatsByTabId.get(effectivePaneTabIds[index] ?? '')
-            if (!entry) {
-              return null
+        <div className="flex min-h-0 flex-1 p-1.5">
+          <HerderSplitView
+            node={renderedTree}
+            leafIndexMap={leafIndexMap}
+            chatsByTabId={chatsByTabId}
+            focusedLeafId={activeLeafId}
+            zoomed={zoomed}
+            canClose={leaves.length > 1}
+            dragState={dragState}
+            registerLeafRef={registerLeafRef}
+            onFocusLeaf={setFocusedLeafId}
+            onResizeSplit={(splitId, ratio) =>
+              effectiveTree && commitTree(resizeSplit(effectiveTree, splitId, ratio))
             }
-            return (
-              <HerderPaneCard
-                key={`${entry.tabId}-${index}`}
-                entry={entry}
-                index={index}
-                isFocused={index === clampedFocusedIndex}
-                zoomed={zoomed}
-                canClose={effectivePaneTabIds.length > 1}
-                registerRef={registerPaneRef}
-                onFocus={setFocusedIndex}
-                onSwap={handleSwapAt}
-                onToggleZoom={handleToggleZoomAt}
-                onReveal={revealPaneChat}
-                onClose={closePane}
-              />
-            )
-          })}
+            onSplitLeaf={handleSplitLeaf}
+            onSwapChat={openPickerFor}
+            onToggleZoom={(leafId) => {
+              setFocusedLeafId(leafId)
+              setZoomed((z) => !z)
+            }}
+            onEqualize={() => effectiveTree && commitTree(equalizeTree(effectiveTree))}
+            onReveal={revealPaneChat}
+            onCloseLeaf={handleCloseLeaf}
+            onStartDrag={startDrag}
+          />
         </div>
       )}
+
+      {dragState ? (
+        <div
+          className="pointer-events-none fixed z-50 rounded-md border border-sky-400 bg-card/95 px-2.5 py-1 font-mono text-xs text-foreground shadow-xl"
+          style={{ left: dragState.clientX + 12, top: dragState.clientY + 12 }}
+        >
+          {dragState.sourceLabel}
+        </div>
+      ) : null}
 
       {pickerOpen ? (
         <HerderPickerOverlay

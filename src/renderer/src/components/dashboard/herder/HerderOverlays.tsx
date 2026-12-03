@@ -76,21 +76,28 @@ export function HerderHelpOverlay({ onClose }: { onClose: () => void }): React.J
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-lg border border-sky-400 bg-card p-4 font-mono text-xs leading-7 shadow-2xl"
+        className="w-full max-w-lg rounded-lg border border-sky-400 bg-card p-4 font-mono text-xs leading-7 shadow-2xl"
         onClick={(ev) => ev.stopPropagation()}
       >
-        <div className="mb-2 text-sm font-semibold text-sky-300">Herder Panes — Vim Keys</div>
-        <div>h / j / k / l — Move focus spatially between panes</div>
-        <div>Option+h/j/k/l or Ctrl+h/j/k/l — Jump panes even while typing</div>
-        <div>1–9 or Option+1–9 — Jump directly to pane N</div>
-        <div>i / Enter — Focus active chat composer (INSERT)</div>
-        <div>Esc — Leave composer (NORMAL) or close modal</div>
-        <div>d / u / G / g — Scroll active pane</div>
-        <div>z — Zoom / unzoom active pane</div>
-        <div>p or / — Swap chat in active pane</div>
-        <div>a / x — Add pane / close pane from grid</div>
-        <div>o — Open that chat’s workspace</div>
-        <div>q — Close panes overlay</div>
+        <div className="mb-2 text-sm font-semibold text-sky-300">
+          Herder Panes — Mouse &amp; Vim Keys
+        </div>
+        <div>Drag pane header → drop on left/right/top/bottom edge to split, or center to swap</div>
+        <div>Drag divider → resize split · Double-click divider → reset 50/50</div>
+        <div>Right-click pane header → split, swap, zoom, equalize, close</div>
+        <div className="mt-2 font-semibold text-sky-300">Direct Shortcuts (work while typing)</div>
+        <div>Option+h/j/k/l or Ctrl+h/j/k/l — Move focus spatially between panes</div>
+        <div>Option+Shift+h/j/k/l — Swap active pane with neighbor</div>
+        <div>Option+v / Option+- — Split right / split down</div>
+        <div>Option+z / Option+x / Option+p / Option+= — Zoom / close / swap chat / equalize</div>
+        <div>Option+1–9 — Jump directly to pane N</div>
+        <div className="mt-2 font-semibold text-sky-300">
+          Herdr Prefix (Ctrl+B) &amp; Normal Mode (Esc)
+        </div>
+        <div>
+          h/j/k/l focus · H/J/K/L swap · v / - split · r resize mode (h/j/k/l) · z zoom · x close ·
+          p swap chat · = equalize · o open workspace
+        </div>
       </div>
     </div>
   )

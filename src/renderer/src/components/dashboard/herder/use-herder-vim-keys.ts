@@ -1,68 +1,14 @@
 import { useEffect } from 'react'
 import { isEditableElement, type VimDirection } from './herder-pane-navigation'
+import type { SplitDirection } from './herder-layout-tree'
 
-const LAYOUT_STORAGE_KEY = 'orca.herder.panes.v2'
+export type HerderKeyMode = 'NORMAL' | 'INSERT' | 'PREFIX' | 'RESIZE'
 
-export function loadSavedPaneIds(): string[] {
-  try {
-    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY)
-    if (!raw) {
-      return []
-    }
-    const parsed = JSON.parse(raw) as { paneTabIds?: unknown }
-    if (Array.isArray(parsed.paneTabIds)) {
-      return parsed.paneTabIds.filter((id): id is string => typeof id === 'string')
-    }
-  } catch {
-    return []
-  }
-  return []
-}
-
-export function savePaneIds(paneTabIds: readonly string[]): void {
-  try {
-    window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ paneTabIds }))
-  } catch {
-    void 0
-  }
-}
-
-export function focusComposerInPane(paneEl: HTMLElement | null): boolean {
-  if (!paneEl) {
-    return false
-  }
-  const editable = paneEl.querySelector<HTMLElement>(
-    '[contenteditable="true"], textarea:not([disabled]), input[type="text"]:not([disabled])'
-  )
-  if (!editable) {
-    return false
-  }
-  editable.focus()
-  return true
-}
-
-export function scrollPaneBody(
-  paneEl: HTMLElement | null,
-  mode: 'down' | 'up' | 'top' | 'bottom'
-): void {
-  if (!paneEl) {
-    return
-  }
-  const candidates = Array.from(paneEl.querySelectorAll<HTMLElement>('*')).filter(
-    (el) => el.scrollHeight > el.clientHeight + 24 && getComputedStyle(el).overflowY !== 'hidden'
-  )
-  const scroller = candidates.sort((a, b) => b.clientHeight - a.clientHeight)[0]
-  if (!scroller) {
-    return
-  }
-  if (mode === 'top') {
-    scroller.scrollTop = 0
-  } else if (mode === 'bottom') {
-    scroller.scrollTop = scroller.scrollHeight
-  } else {
-    const step = Math.max(180, scroller.clientHeight * 0.55)
-    scroller.scrollTop += mode === 'down' ? step : -step
-  }
+const CODE_TO_DIR: Record<string, VimDirection> = {
+  KeyH: 'h',
+  KeyJ: 'j',
+  KeyK: 'k',
+  KeyL: 'l'
 }
 
 type UseHerderVimKeysOptions = {
@@ -70,6 +16,10 @@ type UseHerderVimKeysOptions = {
   pickerOpen: boolean
   pickerCount: number
   paneCount: number
+  prefixActive: boolean
+  resizeActive: boolean
+  onSetPrefix: (active: boolean) => void
+  onSetResize: (active: boolean) => void
   onCloseHelp: () => void
   onOpenHelp: () => void
   onClosePicker: () => void
@@ -77,22 +27,18 @@ type UseHerderVimKeysOptions = {
   onMovePicker: (delta: number) => void
   onConfirmPicker: () => void
   onMoveFocus: (direction: VimDirection, keepInsert: boolean) => void
+  onSwapDirection: (direction: VimDirection) => void
+  onResizeDirection: (direction: VimDirection) => void
   onSelectPane: (index: number) => void
   onFocusComposer: () => void
   onExitInsert: () => void
   onToggleZoom: () => void
-  onAddPane: () => void
+  onSplit: (direction: SplitDirection) => void
+  onEqualize: () => void
   onClosePane: () => void
   onRevealPane: () => void
   onScroll: (mode: 'down' | 'up' | 'top' | 'bottom') => void
   onCloseOverlay: () => void
-}
-
-const CODE_TO_DIR: Record<string, VimDirection> = {
-  KeyH: 'h',
-  KeyJ: 'j',
-  KeyK: 'k',
-  KeyL: 'l'
 }
 
 export function useHerderVimKeys(opts: UseHerderVimKeysOptions): void {
@@ -133,25 +79,124 @@ export function useHerderVimKeys(opts: UseHerderVimKeysOptions): void {
         return
       }
 
+      if (opts.resizeActive) {
+        if (event.key === 'Escape' || event.key === 'Enter' || event.key === 'r') {
+          event.preventDefault()
+          event.stopPropagation()
+          opts.onSetResize(false)
+          return
+        }
+        const dir =
+          CODE_TO_DIR[event.code] ??
+          (event.key === 'ArrowLeft'
+            ? 'h'
+            : event.key === 'ArrowDown'
+              ? 'j'
+              : event.key === 'ArrowUp'
+                ? 'k'
+                : event.key === 'ArrowRight'
+                  ? 'l'
+                  : undefined)
+        if (dir) {
+          event.preventDefault()
+          event.stopPropagation()
+          opts.onResizeDirection(dir)
+        }
+        return
+      }
+
+      if (event.ctrlKey && !event.metaKey && !event.altKey && event.code === 'KeyB') {
+        event.preventDefault()
+        event.stopPropagation()
+        opts.onSetPrefix(!opts.prefixActive)
+        return
+      }
+
+      if (opts.prefixActive) {
+        event.preventDefault()
+        event.stopPropagation()
+        opts.onSetPrefix(false)
+        const dir = CODE_TO_DIR[event.code]
+        if (dir) {
+          if (event.shiftKey) {
+            opts.onSwapDirection(dir)
+          } else {
+            opts.onMoveFocus(dir, isEditableElement(document.activeElement))
+          }
+          return
+        }
+        if (event.key === 'v') {
+          opts.onSplit('row')
+        } else if (event.key === '-' || event.key === 's') {
+          opts.onSplit('col')
+        } else if (event.key === 'z') {
+          opts.onToggleZoom()
+        } else if (event.key === 'x') {
+          opts.onClosePane()
+        } else if (event.key === 'r') {
+          opts.onSetResize(true)
+        } else if (event.key === '=') {
+          opts.onEqualize()
+        } else if (event.key === 'p' || event.key === 'g') {
+          opts.onOpenPicker()
+        } else if (event.key === '?') {
+          opts.onOpenHelp()
+        } else if (event.key === 'q') {
+          opts.onCloseOverlay()
+        } else if (event.key >= '1' && event.key <= '9') {
+          const idx = Number(event.key) - 1
+          if (idx < opts.paneCount) {
+            opts.onSelectPane(idx)
+          }
+        }
+        return
+      }
+
       const codeDir = CODE_TO_DIR[event.code]
-      const isModifierJump =
-        Boolean(codeDir) &&
-        ((event.ctrlKey && !event.metaKey && !event.altKey) || (event.altKey && !event.ctrlKey))
-      if (isModifierJump && codeDir) {
+      if (codeDir && event.altKey && !event.ctrlKey) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.shiftKey) {
+          opts.onSwapDirection(codeDir)
+        } else {
+          opts.onMoveFocus(codeDir, isEditableElement(document.activeElement))
+        }
+        return
+      }
+      if (codeDir && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
         event.preventDefault()
         event.stopPropagation()
         opts.onMoveFocus(codeDir, isEditableElement(document.activeElement))
         return
       }
 
-      if (event.altKey && !event.ctrlKey && /^Digit[1-9]$/.test(event.code)) {
-        const idx = Number(event.code.slice(5)) - 1
-        if (idx < opts.paneCount) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey) {
+        if (/^Digit[1-9]$/.test(event.code)) {
+          const idx = Number(event.code.slice(5)) - 1
+          if (idx < opts.paneCount) {
+            event.preventDefault()
+            event.stopPropagation()
+            opts.onSelectPane(idx)
+          }
+          return
+        }
+        const altMap: Record<string, () => void> = {
+          KeyV: () => opts.onSplit('row'),
+          Minus: () => opts.onSplit('col'),
+          KeyS: () => opts.onSplit('col'),
+          KeyZ: opts.onToggleZoom,
+          KeyX: opts.onClosePane,
+          KeyP: opts.onOpenPicker,
+          Equal: opts.onEqualize,
+          KeyR: () => opts.onSetResize(true)
+        }
+        const altAction = altMap[event.code]
+        if (altAction) {
           event.preventDefault()
           event.stopPropagation()
-          opts.onSelectPane(idx)
+          altAction()
+          return
         }
-        return
       }
 
       if (isEditableElement(event.target)) {
@@ -188,12 +233,21 @@ export function useHerderVimKeys(opts: UseHerderVimKeysOptions): void {
         ArrowUp: () => opts.onMoveFocus('k', false),
         l: () => opts.onMoveFocus('l', false),
         ArrowRight: () => opts.onMoveFocus('l', false),
+        H: () => opts.onSwapDirection('h'),
+        J: () => opts.onSwapDirection('j'),
+        K: () => opts.onSwapDirection('k'),
+        L: () => opts.onSwapDirection('l'),
         i: opts.onFocusComposer,
         Enter: opts.onFocusComposer,
+        v: () => opts.onSplit('row'),
+        '-': () => opts.onSplit('col'),
+        s: () => opts.onSplit('col'),
+        a: () => opts.onSplit('row'),
+        r: () => opts.onSetResize(true),
+        '=': opts.onEqualize,
         z: opts.onToggleZoom,
         p: opts.onOpenPicker,
         '/': opts.onOpenPicker,
-        a: opts.onAddPane,
         x: opts.onClosePane,
         o: opts.onRevealPane,
         d: () => opts.onScroll('down'),
