@@ -4,6 +4,10 @@ import type { AgentSubjectReadIntent } from '@/attention/agent-subject-read-acti
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { revealDashboardAgent } from './navigation/reveal-dashboard-agent'
 import { AgentKanbanBoard } from './board/AgentKanbanBoard'
+import { AgentHerderPanes } from './herder/AgentHerderPanes'
+import { isEditableElement } from './herder/herder-pane-navigation'
+import { Button } from '@/components/ui/button'
+import { LayoutGrid, Columns3 } from 'lucide-react'
 import { isXtermHelperTextarea } from '../terminal-pane/input/focus/regular-terminal-focus-ownership'
 import type { DashboardRevealAgentArgs as AgentRevealArgs } from '../../../../shared/agent-status/presentation/dashboard-snapshot'
 import {
@@ -37,6 +41,18 @@ const AGENT_BOARD_ESCAPE_BLOCKING_OVERLAY_SELECTOR = [
 ].join(', ')
 
 /** Mount only while open to keep live snapshot derivation off the closed path. */
+const DASHBOARD_VIEW_STORAGE_KEY = 'orca.dashboard.viewMode.v1'
+
+type DashboardViewMode = 'panes' | 'kanban'
+
+function loadDashboardViewMode(): DashboardViewMode {
+  try {
+    return window.localStorage.getItem(DASHBOARD_VIEW_STORAGE_KEY) === 'kanban' ? 'kanban' : 'panes'
+  } catch {
+    return 'panes'
+  }
+}
+
 function AgentDashboardDrawerBody({
   onClose,
   onFocusHandoff,
@@ -47,9 +63,18 @@ function AgentDashboardDrawerBody({
   onMenuOpenChange: (open: boolean) => void
 }): React.JSX.Element {
   const snapshot = useLiveDashboardSnapshot()
+  const [viewMode, setViewMode] = useState<DashboardViewMode>(loadDashboardViewMode)
   useAgentDashboardTelemetry('in_window')
 
-  // Pop-out IPC rejects this renderer; in-window reads/reveals must use the store directly.
+  const selectViewMode = useCallback((next: DashboardViewMode) => {
+    setViewMode(next)
+    try {
+      window.localStorage.setItem(DASHBOARD_VIEW_STORAGE_KEY, next)
+    } catch {
+      void 0
+    }
+  }, [])
+
   const handleAckAgent = useCallback((paneKey: string, intent: AgentSubjectReadIntent) => {
     useAppStore.getState().acknowledgeAgents([paneKey], undefined, intent)
   }, [])
@@ -64,26 +89,70 @@ function AgentDashboardDrawerBody({
     [onClose, onFocusHandoff]
   )
 
-  // Hand off to pop-out mode instead of retaining a drawer inconsistent with the setting.
   const handleSwitchToPopout = useCallback(() => {
     onFocusHandoff()
     void window.api.dashboard.openPopout?.()
   }, [onFocusHandoff])
 
+  const modeSwitcher = (
+    <div className="flex items-center gap-0.5 rounded-md border border-border bg-muted/40 p-0.5">
+      <Button
+        variant={viewMode === 'panes' ? 'secondary' : 'ghost'}
+        size="xs"
+        className="h-6 gap-1 px-2 text-[11px]"
+        onClick={() => selectViewMode('panes')}
+      >
+        <LayoutGrid className="size-3" />
+        Panes
+      </Button>
+      <Button
+        variant={viewMode === 'kanban' ? 'secondary' : 'ghost'}
+        size="xs"
+        className="h-6 gap-1 px-2 text-[11px]"
+        onClick={() => selectViewMode('kanban')}
+      >
+        <Columns3 className="size-3" />
+        Board
+      </Button>
+    </div>
+  )
+
+  const settingsMenu = (
+    <AgentDashboardSettingsMenu
+      onSwitchToPopout={handleSwitchToPopout}
+      onOpenChange={onMenuOpenChange}
+    />
+  )
+
+  if (viewMode === 'panes') {
+    return (
+      <AgentHerderPanes
+        snapshot={snapshot}
+        onRevealAgent={handleRevealAgent}
+        onClose={onClose}
+        headerActions={
+          <>
+            {modeSwitcher}
+            {settingsMenu}
+          </>
+        }
+      />
+    )
+  }
+
   return (
     <AgentKanbanBoard
       snapshot={snapshot}
-      // Let the companion sheet’s sidebar surface show through.
       containerClassName="h-full w-full bg-transparent"
       onAckAgent={handleAckAgent}
       onRevealAgent={handleRevealAgent}
       onBrowserForeground={onFocusHandoff}
       onClose={onClose}
       headerActions={
-        <AgentDashboardSettingsMenu
-          onSwitchToPopout={handleSwitchToPopout}
-          onOpenChange={onMenuOpenChange}
-        />
+        <>
+          {modeSwitcher}
+          {settingsMenu}
+        </>
       }
     />
   )
@@ -171,6 +240,14 @@ export function AgentDashboardDrawer({
         return
       }
       if (document.querySelector(AGENT_BOARD_ESCAPE_BLOCKING_OVERLAY_SELECTOR)) {
+        return
+      }
+      if (
+        document.querySelector('[data-herder-modal-open="true"]') ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest('[data-herder-panes]') &&
+          isEditableElement(event.target))
+      ) {
         return
       }
       event.preventDefault()
