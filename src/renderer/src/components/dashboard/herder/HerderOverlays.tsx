@@ -81,8 +81,8 @@ export function HerderHelpOverlay({ onClose }: { onClose: () => void }): React.J
       >
         <div className="mb-2 text-sm font-semibold text-sky-300">Herder Panes — Vim Keys</div>
         <div>h / j / k / l — Move focus spatially between panes</div>
-        <div>Ctrl+h/j/k/l — Jump panes even while typing</div>
-        <div>1–9 — Jump directly to pane N</div>
+        <div>Option+h/j/k/l or Ctrl+h/j/k/l — Jump panes even while typing</div>
+        <div>1–9 or Option+1–9 — Jump directly to pane N</div>
         <div>i / Enter — Focus active chat composer (INSERT)</div>
         <div>Esc — Leave composer (NORMAL) or close modal</div>
         <div>d / u / G / g — Scroll active pane</div>

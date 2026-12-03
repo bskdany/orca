@@ -327,8 +327,8 @@ export function AgentHerderPanes({
         <span className="font-mono text-[11px] text-emerald-400">{workingCount} working</span>
         <span className="font-mono text-[11px] text-muted-foreground">{chats.length} chats</span>
         <span className="hidden truncate font-mono text-[10px] text-muted-foreground xl:inline">
-          hjkl focus · Ctrl+hjkl jump · i type · Esc normal · z zoom · p swap · a add · x close · o
-          open · ? help
+          ⌥+hjkl / Ctrl+hjkl jump · ⌥+1–9 pane · Esc normal · i type · z zoom · p swap · a/x
+          add/close · ? help
         </span>
         <div className="ml-auto flex items-center gap-1">
           <Button variant="ghost" size="xs" onClick={addPane} title="Add pane (a)">

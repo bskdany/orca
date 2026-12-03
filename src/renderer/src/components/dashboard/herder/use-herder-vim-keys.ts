@@ -88,6 +88,13 @@ type UseHerderVimKeysOptions = {
   onCloseOverlay: () => void
 }
 
+const CODE_TO_DIR: Record<string, VimDirection> = {
+  KeyH: 'h',
+  KeyJ: 'j',
+  KeyK: 'k',
+  KeyL: 'l'
+}
+
 export function useHerderVimKeys(opts: UseHerderVimKeysOptions): void {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -106,12 +113,15 @@ export function useHerderVimKeys(opts: UseHerderVimKeysOptions): void {
           opts.onClosePicker()
         } else if (
           event.key === 'ArrowDown' ||
-          (event.ctrlKey && event.key.toLowerCase() === 'j')
+          ((event.ctrlKey || event.altKey) && event.code === 'KeyJ')
         ) {
           event.preventDefault()
           event.stopPropagation()
           opts.onMovePicker(1)
-        } else if (event.key === 'ArrowUp' || (event.ctrlKey && event.key.toLowerCase() === 'k')) {
+        } else if (
+          event.key === 'ArrowUp' ||
+          ((event.ctrlKey || event.altKey) && event.code === 'KeyK')
+        ) {
           event.preventDefault()
           event.stopPropagation()
           opts.onMovePicker(-1)
@@ -123,16 +133,24 @@ export function useHerderVimKeys(opts: UseHerderVimKeysOptions): void {
         return
       }
 
-      const lower = event.key.toLowerCase()
-      if (
-        event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        (lower === 'h' || lower === 'j' || lower === 'k' || lower === 'l')
-      ) {
+      const codeDir = CODE_TO_DIR[event.code]
+      const isModifierJump =
+        Boolean(codeDir) &&
+        ((event.ctrlKey && !event.metaKey && !event.altKey) || (event.altKey && !event.ctrlKey))
+      if (isModifierJump && codeDir) {
         event.preventDefault()
         event.stopPropagation()
-        opts.onMoveFocus(lower, isEditableElement(document.activeElement))
+        opts.onMoveFocus(codeDir, isEditableElement(document.activeElement))
+        return
+      }
+
+      if (event.altKey && !event.ctrlKey && /^Digit[1-9]$/.test(event.code)) {
+        const idx = Number(event.code.slice(5)) - 1
+        if (idx < opts.paneCount) {
+          event.preventDefault()
+          event.stopPropagation()
+          opts.onSelectPane(idx)
+        }
         return
       }
 
