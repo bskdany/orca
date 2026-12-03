@@ -65,15 +65,21 @@ export function AgentHerderPanes({
           agentSessionAgent: tab.agentSessionAgent
         }
         const card = cardsByTabId.get(tab.id) ?? null
+        const baseName =
+          card?.worktreeName || workspaceNames.get(worktreeId) || tab.label || worktreeId
+        const chatLabel = card?.conversationName || tab.label || ''
+        const displayName =
+          chatLabel && chatLabel !== baseName ? `${baseName} · ${chatLabel}` : baseName
+        const isYouWaiting = baseName.startsWith('[you]')
+        const bucket = isYouWaiting ? 'attention' : (card?.bucket ?? 'idle')
         entries.push({
           tabId: tab.id,
           tab: structuredTab,
           worktreeId,
-          worktreeName:
-            card?.worktreeName || workspaceNames.get(worktreeId) || tab.label || worktreeId,
+          worktreeName: displayName,
           repoName: card?.repoName || '',
           agent: tab.agentSessionAgent,
-          bucket: card?.bucket ?? 'idle',
+          bucket,
           stateChangedAt: card?.stateChangedAt ?? tab.createdAt ?? 0,
           card
         })
@@ -88,6 +94,7 @@ export function AgentHerderPanes({
   )
 
   const [paneTabIds, setPaneTabIds] = useState<string[]>(() => loadSavedPaneIds())
+  const [userCustomized, setUserCustomized] = useState(() => loadSavedPaneIds().length > 0)
   const [focusedIndex, setFocusedIndex] = useState(0)
   const [zoomed, setZoomed] = useState(false)
   const [insertMode, setInsertMode] = useState(false)
@@ -110,14 +117,17 @@ export function AgentHerderPanes({
 
   const effectivePaneTabIds = useMemo(() => {
     const valid = paneTabIds.filter((id) => chatsByTabId.has(id))
-    return valid.length > 0 ? valid : chats.slice(0, 4).map((chat) => chat.tabId)
-  }, [paneTabIds, chatsByTabId, chats])
+    if (userCustomized && valid.length > 0) {
+      return valid
+    }
+    return chats.slice(0, 4).map((chat) => chat.tabId)
+  }, [paneTabIds, userCustomized, chatsByTabId, chats])
 
   useEffect(() => {
-    if (effectivePaneTabIds.length > 0) {
+    if (userCustomized && effectivePaneTabIds.length > 0) {
       savePaneIds(effectivePaneTabIds)
     }
-  }, [effectivePaneTabIds])
+  }, [userCustomized, effectivePaneTabIds])
 
   const clampedFocusedIndex = Math.min(focusedIndex, Math.max(0, effectivePaneTabIds.length - 1))
 
@@ -163,6 +173,7 @@ export function AgentHerderPanes({
     }
     setZoomed(false)
     const nextIds = [...effectivePaneTabIds, nextChat.tabId]
+    setUserCustomized(true)
     setPaneTabIds(nextIds)
     setFocusedIndex(nextIds.length - 1)
   }, [effectivePaneTabIds, chats])
@@ -173,6 +184,7 @@ export function AgentHerderPanes({
         return
       }
       const nextIds = effectivePaneTabIds.filter((_, index) => index !== targetIndex)
+      setUserCustomized(true)
       setPaneTabIds(nextIds)
       setFocusedIndex(Math.min(targetIndex, nextIds.length - 1))
       setZoomed(false)
@@ -187,6 +199,7 @@ export function AgentHerderPanes({
       }
       const nextIds = [...effectivePaneTabIds]
       nextIds[clampedFocusedIndex] = chat.tabId
+      setUserCustomized(true)
       setPaneTabIds(nextIds)
       setPickerOpen(false)
       setPickerQuery('')
@@ -290,6 +303,7 @@ export function AgentHerderPanes({
     ? [clampedFocusedIndex]
     : effectivePaneTabIds.map((_, index) => index)
   const columns = herderGridColumns(visibleIndices.length, zoomed)
+  const rows = Math.max(1, Math.ceil(visibleIndices.length / columns))
   const waitingCount = chats.filter((chat) => chat.bucket === 'attention').length
   const workingCount = chats.filter((chat) => chat.bucket === 'working').length
 
@@ -336,7 +350,7 @@ export function AgentHerderPanes({
           className="grid min-h-0 flex-1 gap-1.5 p-1.5"
           style={{
             gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-            gridAutoRows: 'minmax(0, 1fr)'
+            gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`
           }}
         >
           {visibleIndices.map((index) => {

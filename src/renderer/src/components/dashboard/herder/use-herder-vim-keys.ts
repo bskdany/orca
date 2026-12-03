@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { isEditableElement, type VimDirection } from './herder-pane-navigation'
 
-const LAYOUT_STORAGE_KEY = 'orca.herder.panes.v1'
+const LAYOUT_STORAGE_KEY = 'orca.herder.panes.v2'
 
 export function loadSavedPaneIds(): string[] {
   try {

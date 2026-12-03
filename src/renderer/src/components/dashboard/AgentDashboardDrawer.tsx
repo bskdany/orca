@@ -14,10 +14,7 @@ import {
   isWorkspaceBoardKeepOpenTarget,
   useWorkspaceKanbanOutsideDismiss
 } from '../sidebar/workspace-board/surface/use-workspace-kanban-outside-dismiss'
-import {
-  trackWorkspaceBoardBounds,
-  workspaceBoardSheetWidth
-} from '../sidebar/workspace-board/surface/workspace-board-sheet-bounds'
+import { trackWorkspaceBoardBounds } from '../sidebar/workspace-board/surface/workspace-board-sheet-bounds'
 import {
   STATUS_BAR_RESERVE_HEIGHT,
   WORKSPACE_TOP_CHROME_HEIGHT
@@ -315,7 +312,7 @@ export function AgentDashboardDrawer({
           top: WORKSPACE_TOP_CHROME_HEIGHT,
           bottom: drawerBottom,
           height: 'auto',
-          width: workspaceBoardSheetWidth(drawerLeftCss)
+          width: `calc(100vw - ${drawerLeftCss})`
         }}
         data-agent-dashboard-sheet=""
         onOpenAutoFocus={(event) => {
