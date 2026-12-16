@@ -21,8 +21,8 @@ export function groupBotWorkspacesByChat<T extends { id: string }>(
   ]
   const groups = listed.map((chat): BotSidebarChatGroup<T> => ({ chat, workspaces: [] }))
   const byChatId = new Map(groups.map((group) => [group.chat.chatId, group]))
-  // Within a chat, a workspace waiting on the owner leads, then running ones; Smart order otherwise.
-  const ranked = rankBotWorkspacesByLive(chats, workspaces)
+  // Orca Agents: within a chat, workspaces keep the given order (newest created first).
+  const ranked = workspaces
   const homeId = chats.find((chat) => chat.origin === 'home' && !chat.closed)?.chatId
   for (const workspace of ranked) {
     const chatId = workspaceChats[workspace.id] ?? homeId
