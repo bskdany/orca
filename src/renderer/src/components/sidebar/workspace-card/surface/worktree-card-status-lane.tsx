@@ -1,15 +1,12 @@
-import { useHasSleepingMail } from '@/attention/sleeping-mail-worktrees'
 import { useWorktreeHasHeldBrowserPrompt } from '@/components/browser-pane/page-prompts/browser-page-prompt-held-state'
 import React from 'react'
 
 import { cn } from '@/lib/class-names'
 import { useWslHostOffForRepo } from '../review/use-wsl-host-off-review'
 import { WorktreeCardStatusSlot } from './WorktreeCardStatusSlot'
+import { useWorktreeActivityStatus } from '../activity/use-worktree-activity-status'
 import type { WorktreeCardController } from '../controller/use-worktree-card-controller'
-import {
-  useWorktreeCardLineageLaneStatus,
-  useWorktreeCardRolledUpUnread
-} from './worktree-card-title-status'
+import { useWorktreeCardLineageLaneStatus } from './worktree-card-title-status'
 
 /** The card's leading status lane: activity, review and the unread toggle or dot. */
 export function WorktreeCardStatusLane({
@@ -19,12 +16,10 @@ export function WorktreeCardStatusLane({
   card: WorktreeCardController
   showUnreadAction: boolean
 }): React.JSX.Element {
-  const sleepingMail = useHasSleepingMail(card.worktree.id)
   const hasHeldBrowserPrompt = useWorktreeHasHeldBrowserPrompt(card.worktree.id)
   const reviewStale = useWslHostOffForRepo(card.repo)
-  // The dot also speaks for its agents and collapsed child workspaces.
-  const rolledUpUnread = useWorktreeCardRolledUpUnread()
   const lineageStatus = useWorktreeCardLineageLaneStatus()
+  const activity = useWorktreeActivityStatus(card.worktree.id)
   return (
     <div
       className={cn(
@@ -36,10 +31,10 @@ export function WorktreeCardStatusLane({
     >
       <WorktreeCardStatusSlot
         worktreeId={card.worktree.id}
-        status={AGENT_BOARD_STATUS[card.worktree.workspaceStatus ?? ''] ?? 'inactive'}
+        status={boardDot(card.worktree.workspaceStatus, activity)}
         showStatus={card.showStatus}
         showUnreadAction={showUnreadAction}
-        isUnread={card.worktree.isUnread || rolledUpUnread || sleepingMail}
+        isUnread={false}
         hasHeldBrowserPrompt={hasHeldBrowserPrompt}
         lineageStatus={lineageStatus}
         unreadTooltip={card.unreadTooltip}
@@ -55,8 +50,16 @@ export function WorktreeCardStatusLane({
   )
 }
 
-// Orca Agents: the dot shows the agent's board status, red Blocked and green Ready, grey while it works.
-const AGENT_BOARD_STATUS: Record<string, 'failed' | 'done'> = {
-  'in-review': 'failed',
-  completed: 'done'
+// Orca Agents: red Blocked, green Done, the orange spinner while the agent works, grey when idle; never a bell.
+function boardDot(
+  workspaceStatus: string | undefined,
+  activity: string
+): 'failed' | 'done' | 'working' | 'inactive' {
+  if (workspaceStatus === 'in-review') {
+    return 'failed'
+  }
+  if (workspaceStatus === 'completed') {
+    return 'done'
+  }
+  return activity === 'working' || activity === 'monitoring' ? 'working' : 'inactive'
 }
