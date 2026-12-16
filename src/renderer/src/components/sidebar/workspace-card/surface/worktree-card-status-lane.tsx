@@ -36,6 +36,7 @@ export function WorktreeCardStatusLane({
     >
       <WorktreeCardStatusSlot
         worktreeId={card.worktree.id}
+        status={AGENT_BOARD_STATUS[card.worktree.workspaceStatus ?? ''] ?? 'inactive'}
         showStatus={card.showStatus}
         showUnreadAction={showUnreadAction}
         isUnread={card.worktree.isUnread || rolledUpUnread || sleepingMail}
@@ -52,4 +53,10 @@ export function WorktreeCardStatusLane({
       />
     </div>
   )
+}
+
+// Orca Agents: the dot shows the agent's board status, red Blocked and green Ready, grey while it works.
+const AGENT_BOARD_STATUS: Record<string, 'failed' | 'done'> = {
+  'in-review': 'failed',
+  completed: 'done'
 }
