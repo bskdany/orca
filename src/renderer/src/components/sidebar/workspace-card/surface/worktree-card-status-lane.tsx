@@ -50,16 +50,16 @@ export function WorktreeCardStatusLane({
   )
 }
 
-// Orca Agents: red Blocked, green Done, the orange spinner while the agent works, grey when idle; never a bell.
+// Orca Agents: the orange spinner while the agent works; once it stops, red Blocked, green Done, else grey; never a bell.
 function boardDot(
   workspaceStatus: string | undefined,
   activity: string
 ): 'failed' | 'done' | 'working' | 'inactive' {
+  if (activity === 'working' || activity === 'monitoring') {
+    return 'working'
+  }
   if (workspaceStatus === 'in-review') {
     return 'failed'
   }
-  if (workspaceStatus === 'completed') {
-    return 'done'
-  }
-  return activity === 'working' || activity === 'monitoring' ? 'working' : 'inactive'
+  return workspaceStatus === 'completed' ? 'done' : 'inactive'
 }
