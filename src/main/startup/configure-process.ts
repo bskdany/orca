@@ -220,6 +220,8 @@ export function configureDevUserDataPath(isDev: boolean): void {
   }
 
   if (!isDev) {
+    // Orca Agents runs next to Orca, so it needs its own profile and single-instance lock.
+    app.setPath('userData', join(app.getPath('appData'), 'Orca Agents'))
     return
   }
   const overrideUserDataPath = process.env.ORCA_DEV_USER_DATA_PATH
