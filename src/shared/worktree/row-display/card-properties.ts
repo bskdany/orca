@@ -14,13 +14,7 @@ export const DEFAULT_WORKTREE_CARD_PROPERTIES: WorktreeCardProperty[] = [
   ...FIXED_WORKTREE_CARD_PROPERTIES,
   ...TASK_WORKTREE_CARD_PROPERTIES,
   'pr',
-  'automation',
-  'cli',
-  'comment',
-  'ports',
-  // Default cards keep agent activity inline; Compact omits the extra row.
-  'inline-agents',
-  'host'
+  'comment'
 ]
 
 // Compact metadata stays opt-in through Show properties.
