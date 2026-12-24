@@ -7,6 +7,7 @@ import { WorktreeCardStatusSlot } from './WorktreeCardStatusSlot'
 import { useWorktreeActivityStatus } from '../activity/use-worktree-activity-status'
 import type { WorktreeCardController } from '../controller/use-worktree-card-controller'
 import { useWorktreeCardLineageLaneStatus } from './worktree-card-title-status'
+import { agentRowDot, useAgentWorkItems, type AgentRowDot } from './agent-work-items'
 
 /** The card's leading status lane: activity, review and the unread toggle or dot. */
 export function WorktreeCardStatusLane({
@@ -20,6 +21,11 @@ export function WorktreeCardStatusLane({
   const reviewStale = useWslHostOffForRepo(card.repo)
   const lineageStatus = useWorktreeCardLineageLaneStatus()
   const activity = useWorktreeActivityStatus(card.worktree.id)
+  const dot = agentRowDot(
+    card.worktree.workspaceStatus,
+    activity,
+    useAgentWorkItems(card.worktree.id)
+  )
   return (
     <div
       className={cn(
@@ -31,7 +37,8 @@ export function WorktreeCardStatusLane({
     >
       <WorktreeCardStatusSlot
         worktreeId={card.worktree.id}
-        status={boardDot(card.worktree.workspaceStatus, activity)}
+        status={LANE_STATUS[dot]}
+        statusWorking={dot === 'question-working'}
         showStatus={card.showStatus}
         showUnreadAction={showUnreadAction}
         isUnread={false}
@@ -50,16 +57,10 @@ export function WorktreeCardStatusLane({
   )
 }
 
-// Orca Agents: the orange spinner while the agent works; once it stops, red Blocked, green Done, else grey; never a bell.
-function boardDot(
-  workspaceStatus: string | undefined,
-  activity: string
-): 'failed' | 'done' | 'working' | 'inactive' {
-  if (activity === 'working' || activity === 'monitoring') {
-    return 'working'
-  }
-  if (workspaceStatus === 'in-review') {
-    return 'failed'
-  }
-  return workspaceStatus === 'completed' ? 'done' : 'inactive'
-}
+const LANE_STATUS = {
+  question: 'failed',
+  'question-working': 'failed',
+  working: 'working',
+  done: 'done',
+  inactive: 'inactive'
+} as const satisfies Record<AgentRowDot, string>

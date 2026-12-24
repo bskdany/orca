@@ -15,6 +15,8 @@ export type Status = WorktreeStatus
 
 type StatusIndicatorProps = Omit<React.ComponentProps<'span'>, 'title'> & {
   status: Status
+  /** A red dot inside the working spinner: the agent asks and keeps working. */
+  working?: boolean
   showTooltip?: boolean
   tooltipSide?: StateIndicatorTooltipSide
 }
@@ -40,6 +42,7 @@ const STATUS_GLYPH_INK: Partial<Record<Status, 'question' | 'activity' | 'small'
 
 const StatusIndicator = React.memo(function StatusIndicator({
   status,
+  working = false,
   className,
   showTooltip = true,
   tooltipSide,
@@ -73,10 +76,14 @@ const StatusIndicator = React.memo(function StatusIndicator({
   } else if (status === 'failed') {
     indicator = (
       <span
-        className={cn('inline-flex h-3 w-3 shrink-0 items-center justify-center', className)}
+        className={cn(
+          'relative inline-flex h-3 w-3 shrink-0 items-center justify-center',
+          className
+        )}
         data-status-glyph-ink={glyphInk}
         {...rest}
       >
+        {working ? <AgentWorkingSpinner className="absolute size-3 border" /> : null}
         <span className="block size-1.5 rounded-full bg-red-500" />
       </span>
     )

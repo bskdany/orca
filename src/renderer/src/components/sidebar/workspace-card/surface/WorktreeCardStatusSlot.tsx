@@ -38,6 +38,8 @@ type WorktreeCardStatusSlotProps = {
   worktreeId: string
   /** Replaces the live activity status, for rows that fold it (bots). */
   status?: WorktreeStatus
+  /** Rings the status with the working spinner, for an agent that asks while it works. */
+  statusWorking?: boolean
   showStatus: boolean
   showUnreadAction: boolean
   isUnread: boolean
@@ -105,6 +107,7 @@ export function overlayNewCardUnreadStatus(
 export function WorktreeCardStatusSlot({
   worktreeId,
   status: statusOverride,
+  statusWorking = false,
   showStatus,
   showUnreadAction,
   isUnread,
@@ -218,7 +221,12 @@ export function WorktreeCardStatusSlot({
   ) : newCardStyle && showStatus ? (
     <>
       <span className={cn('inline-flex size-5 items-center justify-center', className)}>
-        <StatusIndicator status={status} aria-hidden="true" tooltipSide="right" />
+        <StatusIndicator
+          status={status}
+          working={statusWorking}
+          aria-hidden="true"
+          tooltipSide="right"
+        />
       </span>
       <span className="sr-only">{passiveStatusAnnouncement}</span>
     </>
@@ -226,6 +234,7 @@ export function WorktreeCardStatusSlot({
     <>
       <StatusIndicator
         status={status}
+        working={statusWorking}
         aria-hidden="true"
         className={className}
         tooltipSide="right"
@@ -331,7 +340,12 @@ export function WorktreeCardStatusSlot({
                   {branchStatusIcon}
                 </span>
               ) : showStatus ? (
-                <StatusIndicator status={status} aria-hidden="true" showTooltip={false} />
+                <StatusIndicator
+                  status={status}
+                  working={statusWorking}
+                  aria-hidden="true"
+                  showTooltip={false}
+                />
               ) : (
                 <span className="sr-only">{actionLabel}</span>
               )
@@ -352,6 +366,7 @@ export function WorktreeCardStatusSlot({
                 ) : (
                   <StatusIndicator
                     status={status}
+                    working={statusWorking}
                     aria-hidden="true"
                     showTooltip={false}
                     className="transition-opacity group-hover/unread:opacity-0 group-focus-within/unread:opacity-0"
