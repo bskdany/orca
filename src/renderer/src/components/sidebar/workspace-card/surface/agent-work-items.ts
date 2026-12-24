@@ -1,18 +1,35 @@
-import { createContext, useContext } from 'react'
+import type { AgentChildWorkView } from '../../../../../../shared/agent-status/child-work/agent-status-child-work-view'
 
-/** One thing an agent owes or made; later fed from orcad linkedItems and child work. */
-export type AgentWorkItem = { id: string; at: number; acknowledged?: boolean } & (
-  | { kind: 'question'; text: string }
-  | { kind: 'pr'; number: number; title: string; state: 'open' | 'merged' | 'closed' }
-  | { kind: 'subagent'; title: string; state: 'running' | 'finished' }
-)
+export type PullRequestState = 'open' | 'merged' | 'closed'
+
+/** One line under an agent's row: what it asks, the PRs it made, and its one long-running helper. */
+export type AgentWorkItem =
+  | { kind: 'question'; id: string; text: string }
+  | {
+      kind: 'pr'
+      id: string
+      number: number
+      title?: string
+      state: PullRequestState
+      acknowledged: boolean
+    }
+  | { kind: 'now'; id: string; title: string; startedAt: number }
 
 export type AgentRowDot = 'question' | 'question-working' | 'working' | 'done' | 'inactive'
 
+export const NOW_LINE_MIN_MS = 5 * 60_000
+export const VISIBLE_WORK_LINES = 4
+
 export function isFinishedWorkItem(item: AgentWorkItem): boolean {
-  return item.kind === 'pr'
-    ? item.state !== 'open'
-    : item.kind === 'subagent' && item.state === 'finished'
+  return item.kind === 'pr' && item.state !== 'open'
+}
+
+function isAcknowledged(item: AgentWorkItem): boolean {
+  return item.kind === 'pr' && item.acknowledged
+}
+
+export function isAgentWorking(activity: string): boolean {
+  return activity === 'working' || activity === 'monitoring'
 }
 
 export function agentRowDot(
@@ -20,7 +37,7 @@ export function agentRowDot(
   activity: string,
   items: readonly AgentWorkItem[]
 ): AgentRowDot {
-  const working = activity === 'working' || activity === 'monitoring'
+  const working = isAgentWorking(activity)
   if (workspaceStatus === 'in-review' || items.some((item) => item.kind === 'question')) {
     return working ? 'question-working' : 'question'
   }
@@ -28,31 +45,92 @@ export function agentRowDot(
     return 'working'
   }
   const unacknowledgedFinished = items.some(
-    (item) => isFinishedWorkItem(item) && !item.acknowledged
+    (item) => isFinishedWorkItem(item) && !isAcknowledged(item)
   )
   return unacknowledgedFinished || (workspaceStatus === 'completed' && items.length === 0)
     ? 'done'
     : 'inactive'
 }
 
-export function orderWorkItems(items: readonly AgentWorkItem[]): AgentWorkItem[] {
-  return [...items].sort(
-    (a, b) => Number(b.kind === 'question') - Number(a.kind === 'question') || b.at - a.at
-  )
+export type AgentPullRequest = {
+  url: string
+  number: number
+  title?: string
+  state: PullRequestState
 }
 
-export type AgentWorkItemsSource = {
-  itemsByWorktree: Record<string, readonly AgentWorkItem[]>
-  acknowledge: (worktreeId: string, itemId: string) => void
+export function buildAgentWorkItems(input: {
+  workspaceStatus: string | undefined
+  comment: string | undefined
+  pullRequests: readonly AgentPullRequest[]
+  acknowledged: ReadonlySet<string>
+  now: { title: string; startedAt: number } | null
+}): AgentWorkItem[] {
+  const question: AgentWorkItem[] =
+    input.workspaceStatus === 'in-review'
+      ? [{ kind: 'question', id: 'question', text: input.comment?.trim() || 'Needs you' }]
+      : []
+  const prs = input.pullRequests.map((pr): AgentWorkItem => ({
+    kind: 'pr',
+    id: pr.url,
+    number: pr.number,
+    title: pr.title,
+    state: pr.state,
+    acknowledged: pr.state !== 'open' && input.acknowledged.has(pr.url)
+  }))
+  const now: AgentWorkItem[] = input.now ? [{ kind: 'now', id: 'now', ...input.now }] : []
+  const rank = (item: AgentWorkItem): number =>
+    item.kind === 'question'
+      ? 0
+      : item.kind === 'now'
+        ? 3
+        : item.state === 'open'
+          ? 1
+          : item.acknowledged
+            ? 4
+            : 2
+  return [...question, ...prs, ...now]
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
+    .map(({ item }) => item)
 }
 
-export const AgentWorkItemsContext = createContext<AgentWorkItemsSource>({
-  itemsByWorktree: {},
-  acknowledge: () => {}
-})
+export function splitWorkLines(items: readonly AgentWorkItem[]): {
+  visible: AgentWorkItem[]
+  more: AgentWorkItem[]
+  acknowledged: AgentWorkItem[]
+} {
+  const live = items.filter((item) => !isAcknowledged(item))
+  return {
+    visible: live.slice(0, VISIBLE_WORK_LINES),
+    more: live.slice(VISIBLE_WORK_LINES),
+    acknowledged: items.filter(isAcknowledged)
+  }
+}
 
-const NO_ITEMS: readonly AgentWorkItem[] = []
-
-export function useAgentWorkItems(worktreeId: string): readonly AgentWorkItem[] {
-  return useContext(AgentWorkItemsContext).itemsByWorktree[worktreeId] ?? NO_ITEMS
+/** The longest-running live subagent or workflow, once it has run five minutes. */
+export function longestRunningChild(
+  children: readonly AgentChildWorkView[],
+  now: number
+): { title: string; startedAt: number } | null {
+  let oldest: AgentChildWorkView | null = null
+  for (const child of children) {
+    const live =
+      (child.kind === 'agent' || child.kind === 'workflow') &&
+      child.membership === 'live' &&
+      (child.state === 'working' || child.state === 'monitoring' || child.state === 'waiting')
+    if (
+      live &&
+      now - child.firstObservedAt >= NOW_LINE_MIN_MS &&
+      (!oldest || child.firstObservedAt < oldest.firstObservedAt)
+    ) {
+      oldest = child
+    }
+  }
+  return oldest
+    ? {
+        title: oldest.name || oldest.description || oldest.agentType || oldest.kind,
+        startedAt: oldest.firstObservedAt
+      }
+    : null
 }

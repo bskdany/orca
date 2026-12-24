@@ -10,7 +10,7 @@ import { DEFAULT_WORKSPACE_CARD_TEMPLATE } from '../template/default-workspace-c
 import { renderWorkspaceCardTemplate } from '../template/render-workspace-card-template'
 import { WorktreeCardTitleStatusProvider } from './worktree-card-title-status'
 import { WORKTREE_CARD_SURFACE_LEFT_INSET } from '../../worktree-list/rows/indentation'
-import { AgentWorkTree } from './AgentWorkTree'
+import { AgentAcknowledgeAll, AgentWorkTree } from './AgentWorkTree'
 
 /** Shape, inset and transitions every sidebar card row shares; inactive rows add `worktree-sidebar-card-hover`.
  *  Only opacity fades: hover and active paint snap with the agent row and host pill, so two cards never look selected (#49241). */
@@ -83,7 +83,7 @@ export function WorktreeCardSurface({ card }: { card: WorktreeCardController }):
     <div
       className={cn(
         WORKTREE_CARD_SURFACE_CLASS_NAME,
-        'flex flex-col',
+        'group/agent-card flex flex-col',
         // A bot's line is as tall as its chat's row.
         titleOnlyCard
           ? card.compactLine
@@ -140,6 +140,7 @@ export function WorktreeCardSurface({ card }: { card: WorktreeCardController }):
           </div>
         </div>
       )}
+      <AgentAcknowledgeAll worktree={worktree} />
       {newCardStyle ? (
         // Mix tokens for background-independent sleep dimming; scope to the parent so awake children stay bright.
         // Toggle the attribute, not the wrapper: waking must not remount the title mid-rename.
@@ -175,7 +176,8 @@ export function WorktreeCardSurface({ card }: { card: WorktreeCardController }):
     <>
       {cardTrigger}
       <AgentWorkTree
-        worktreeId={worktree.id}
+        worktree={worktree}
+        repo={card.repo}
         style={{
           marginLeft: fullWidthChildMarginLeft,
           width: `calc(100% - ${fullWidthChildMarginLeft})`

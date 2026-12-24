@@ -1,15 +1,22 @@
-import React, { useContext, useState } from 'react'
-import { Check } from 'lucide-react'
+import React, { useState } from 'react'
+import { Check, CheckCheck } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import type { Repo } from '../../../../../../shared/repository/repo-types'
+import type { Worktree } from '../../../../../../shared/worktree/types'
 import StatusIndicator from './StatusIndicator'
+import { useWorktreeActivityStatus } from '../activity/use-worktree-activity-status'
 import {
-  AgentWorkItemsContext,
+  isAgentWorking,
   isFinishedWorkItem,
-  orderWorkItems,
-  useAgentWorkItems,
+  splitWorkLines,
   type AgentWorkItem
 } from './agent-work-items'
+import {
+  acknowledgeWorkItems,
+  useAgentWorkItems,
+  usePullRequestStateLoader
+} from './agent-work-item-sources'
 
 function WorkItemDot({ item }: { item: AgentWorkItem }): React.JSX.Element {
   if (item.kind === 'pr' && item.state === 'open') {
@@ -22,12 +29,43 @@ function WorkItemDot({ item }: { item: AgentWorkItem }): React.JSX.Element {
   const status =
     item.kind === 'question'
       ? 'failed'
-      : item.kind === 'subagent' && item.state === 'running'
+      : item.kind === 'now'
         ? 'working'
-        : item.kind === 'pr' && item.state === 'closed'
+        : item.state === 'closed'
           ? 'inactive'
           : 'done'
   return <StatusIndicator status={status} showTooltip={false} aria-hidden="true" />
+}
+
+function AcknowledgeButton({
+  label,
+  onClick,
+  className,
+  children
+}: {
+  label: string
+  onClick: () => void
+  className: string
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className={className}
+          onClick={(event) => {
+            event.stopPropagation()
+            onClick()
+          }}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="left">{label}</TooltipContent>
+    </Tooltip>
+  )
 }
 
 function WorkItemRow({
@@ -45,73 +83,131 @@ function WorkItemRow({
     >
       <WorkItemDot item={item} />
       <span className="min-w-0 flex-1 truncate text-foreground/80">
-        {item.kind === 'question' ? item.text : item.title}
+        {item.kind === 'pr'
+          ? (item.title ?? `PR #${item.number}`)
+          : item.kind === 'question'
+            ? item.text
+            : item.title}
       </span>
       {item.kind === 'pr' ? (
         <span className="shrink-0 tabular-nums text-muted-foreground">#{item.number}</span>
       ) : null}
       {onAcknowledge ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label={t('workspace.agentWork.acknowledge', 'Acknowledge')}
-              className="hidden size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-worktree-sidebar-accent hover:text-foreground group-hover/work-item:inline-flex"
-              onClick={(event) => {
-                event.stopPropagation()
-                onAcknowledge()
-              }}
-            >
-              <Check className="size-3" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="left">
-            {t('workspace.agentWork.acknowledge', 'Acknowledge')}
-          </TooltipContent>
-        </Tooltip>
+        <AcknowledgeButton
+          label={t('workspace.agentWork.acknowledge', 'Acknowledge')}
+          onClick={onAcknowledge}
+          className="hidden size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-worktree-sidebar-accent hover:text-foreground group-hover/work-item:inline-flex"
+        >
+          <Check className="size-3" />
+        </AcknowledgeButton>
       ) : null}
     </div>
   )
 }
 
-/** The agent's questions, PRs and subagents under its card; finished ones stay until acknowledged. */
+function FoldButton({
+  expanded,
+  onToggle,
+  children
+}: {
+  expanded: boolean
+  onToggle: () => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className="flex h-5 items-center gap-1.5 px-1 text-left text-[11px] leading-none text-muted-foreground/70 hover:text-muted-foreground"
+      aria-expanded={expanded}
+      onClick={(event) => {
+        event.stopPropagation()
+        onToggle()
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** "Acknowledge all" on the agent's row, offered once the agent stops working. */
+export function AgentAcknowledgeAll({
+  worktree
+}: {
+  worktree: Worktree
+}): React.JSX.Element | null {
+  const t = useTranslate()
+  const activity = useWorktreeActivityStatus(worktree.id)
+  const finished = useAgentWorkItems(worktree).filter(
+    (item) => isFinishedWorkItem(item) && item.kind === 'pr' && !item.acknowledged
+  )
+  if (isAgentWorking(activity) || finished.length === 0) {
+    return null
+  }
+  return (
+    <AcknowledgeButton
+      label={t('workspace.agentWork.acknowledgeAll', 'Acknowledge all')}
+      onClick={() =>
+        acknowledgeWorkItems(
+          worktree.id,
+          finished.map((item) => item.id)
+        )
+      }
+      className="absolute top-1.5 right-1.5 z-10 hidden size-5 items-center justify-center rounded-sm bg-worktree-sidebar text-muted-foreground hover:bg-worktree-sidebar-accent hover:text-foreground group-hover/agent-card:inline-flex"
+    >
+      <CheckCheck className="size-3.5" />
+    </AcknowledgeButton>
+  )
+}
+
+/** The agent's question, its PRs and one long-running helper under its row; finished PRs stay until acknowledged. */
 export function AgentWorkTree({
-  worktreeId,
+  worktree,
+  repo,
   style
 }: {
-  worktreeId: string
+  worktree: Worktree
+  repo: Repo | undefined
   style?: React.CSSProperties
 }): React.JSX.Element | null {
   const t = useTranslate()
-  const { acknowledge } = useContext(AgentWorkItemsContext)
-  const items = useAgentWorkItems(worktreeId)
+  usePullRequestStateLoader(worktree, repo)
+  const items = useAgentWorkItems(worktree)
+  const [showMore, setShowMore] = useState(false)
   const [showAcknowledged, setShowAcknowledged] = useState(false)
-  if (items.length === 0) {
+  const { visible, more, acknowledged } = splitWorkLines(items)
+  if (visible.length === 0) {
     return null
   }
-  const ordered = orderWorkItems(items)
-  const open = ordered.filter((item) => !item.acknowledged)
-  const acknowledged = ordered.filter((item) => item.acknowledged)
+  const row = (item: AgentWorkItem, acknowledgeable = true) => (
+    <WorkItemRow
+      key={item.id}
+      item={item}
+      onAcknowledge={
+        acknowledgeable && isFinishedWorkItem(item)
+          ? () => acknowledgeWorkItems(worktree.id, [item.id])
+          : undefined
+      }
+    />
+  )
   return (
     <div className="mt-0.5 mb-1 flex flex-col pl-7" style={style} data-agent-work-tree="">
-      <div className="scrollbar-sleek flex max-h-30 flex-col overflow-y-auto">
-        {open.map((item) => (
-          <WorkItemRow
-            key={item.id}
-            item={item}
-            onAcknowledge={
-              isFinishedWorkItem(item) ? () => acknowledge(worktreeId, item.id) : undefined
-            }
-          />
-        ))}
-      </div>
+      {visible.map((item) => row(item))}
+      {more.length > 0 ? (
+        <>
+          {showMore ? more.map((item) => row(item)) : null}
+          <FoldButton expanded={showMore} onToggle={() => setShowMore((shown) => !shown)}>
+            <span className="inline-flex size-3 shrink-0" />
+            {showMore
+              ? t('workspace.agentWork.fewer', 'Show fewer')
+              : t('workspace.agentWork.moreCount', '+{{count}} more', { count: more.length })}
+          </FoldButton>
+        </>
+      ) : null}
       {acknowledged.length > 0 ? (
         <>
-          <button
-            type="button"
-            className="flex h-5 items-center gap-1.5 px-1 text-left text-[11px] leading-none text-muted-foreground/70 hover:text-muted-foreground"
-            aria-expanded={showAcknowledged}
-            onClick={() => setShowAcknowledged((shown) => !shown)}
+          <FoldButton
+            expanded={showAcknowledged}
+            onToggle={() => setShowAcknowledged((shown) => !shown)}
           >
             <span className="inline-flex size-3 shrink-0 items-center justify-center">
               <Check className="size-3" />
@@ -119,12 +215,10 @@ export function AgentWorkTree({
             {t('workspace.agentWork.acknowledgedCount', '{{count}} acknowledged', {
               count: acknowledged.length
             })}
-          </button>
+          </FoldButton>
           {showAcknowledged ? (
             <div className="flex flex-col opacity-50">
-              {acknowledged.map((item) => (
-                <WorkItemRow key={item.id} item={item} />
-              ))}
+              {acknowledged.map((item) => row(item, false))}
             </div>
           ) : null}
         </>
