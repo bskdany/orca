@@ -57,7 +57,14 @@ const SEEDS: WorkspaceSeed[] = [
   {
     id: 'hwe-1023',
     name: 'hwe-1023-sentry-style-alerts',
-    agents: [{ agentType: 'claude', state: 'working', minutesAgo: 2, toolName: 'Edit' }]
+    agents: [
+      {
+        agentType: 'claude',
+        state: 'working',
+        minutesAgo: 2,
+        toolName: 'Edit'
+      }
+    ]
   },
   {
     id: 'bsk-152',
@@ -66,7 +73,12 @@ const SEEDS: WorkspaceSeed[] = [
   }
 ]
 
-type FixturePR = { number: number; title: string; state: PullRequestState; acknowledged?: boolean }
+type FixturePR = {
+  number: number
+  title: string
+  state: PullRequestState
+  acknowledged?: boolean
+}
 
 const WORKSPACES: Record<
   string,
@@ -78,7 +90,11 @@ const WORKSPACES: Record<
     prs: [
       { number: 2411, title: 'spider: one-minute CI smoke', state: 'open' },
       { number: 2398, title: 'spider: board bring-up notes', state: 'merged' },
-      { number: 2390, title: 'spider: flash script for AR9481', state: 'merged' },
+      {
+        number: 2390,
+        title: 'spider: flash script for AR9481',
+        state: 'merged'
+      },
       { number: 2386, title: 'spider: power rail table', state: 'merged' },
       {
         number: 2381,
@@ -92,27 +108,56 @@ const WORKSPACES: Record<
     workspaceStatus: 'in-review',
     comment: 'Can you pin the 19 cards and send Lyon the message?',
     prs: [
-      { number: 1172, title: 'rollout: owner per release ring', state: 'merged' },
-      { number: 1166, title: 'rollout: card pin list from Pulse', state: 'merged' }
+      {
+        number: 1172,
+        title: 'rollout: owner per release ring',
+        state: 'merged'
+      },
+      {
+        number: 1166,
+        title: 'rollout: card pin list from Pulse',
+        state: 'merged'
+      }
     ]
   },
   'hwe-1075': {
     workspaceStatus: 'completed',
     comment: '',
     prs: [
-      { number: 588, title: 'version-service: one endpoint for all families', state: 'merged' },
-      { number: 585, title: 'pulse: read versions from the service', state: 'merged' }
+      {
+        number: 588,
+        title: 'version-service: one endpoint for all families',
+        state: 'merged'
+      },
+      {
+        number: 585,
+        title: 'pulse: read versions from the service',
+        state: 'merged'
+      }
     ]
   },
   'hwe-1023': {
     workspaceStatus: 'in-progress',
     comment: '',
-    prs: [{ number: 731, title: 'alerts: Sentry-style grouping for device errors', state: 'open' }]
+    prs: [
+      {
+        number: 731,
+        title: 'alerts: Sentry-style grouping for device errors',
+        state: 'open'
+      }
+    ]
   },
   'bsk-152': {
     workspaceStatus: 'completed',
     comment: '',
-    prs: [{ number: 640, title: 'rattle: one alert per unit', state: 'merged', acknowledged: true }]
+    prs: [
+      {
+        number: 640,
+        title: 'rattle: one alert per unit',
+        state: 'merged',
+        acknowledged: true
+      }
+    ]
   }
 }
 
@@ -136,7 +181,11 @@ function seedWorkItems(): void {
   for (const seed of SEEDS) {
     const { prs } = WORKSPACES[seed.id]
     for (const pr of prs) {
-      rememberPullRequest(prUrl(pr.number), { state: pr.state, title: pr.title, readAt: now })
+      rememberPullRequest(prUrl(pr.number), {
+        state: pr.state,
+        title: pr.title,
+        readAt: now
+      })
     }
     acknowledgeWorkItems(
       seed.id,
@@ -151,7 +200,10 @@ export const sidebar = defineFixture({
     seedWorkspaces(SEEDS, now)
     seedWorkItems()
     useAppStore.setState((state) => ({
-      settings: state.settings && { ...state.settings, experimentalNewWorktreeCardStyle: false },
+      settings: state.settings && {
+        ...state.settings,
+        experimentalNewWorktreeCardStyle: false
+      },
       worktreeCardProperties: DEFAULT_WORKTREE_CARD_PROPERTIES,
       worktreesByRepo: {
         ...state.worktreesByRepo,

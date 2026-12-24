@@ -60,7 +60,7 @@ type WorktreeCardStatusSlotProps = {
   className?: string
 }
 
-const QUIET_REVIEW_REPLACEABLE_STATUSES = new Set<WorktreeStatus>(['active', 'done', 'inactive'])
+const QUIET_REVIEW_REPLACEABLE_STATUSES = new Set<WorktreeStatus>(['active', 'inactive'])
 // Missing provider state cannot prove no review exists; label only the branch identity.
 function getDefaultBranchIdentityLabel(t: Translate = translate): string {
   return t('auto.components.sidebar.WorktreeCardStatusSlot.branchIdentity', 'Branch')

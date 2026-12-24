@@ -60,7 +60,11 @@ export function acknowledgeWorkItems(worktreeId: string, itemIds: readonly strin
   acknowledgedStore.write({ ...current, [worktreeId]: [...ids] })
 }
 
-export type PullRequestDetails = { state: PullRequestState; title?: string; readAt: number }
+export type PullRequestDetails = {
+  state: PullRequestState
+  title?: string
+  readAt: number
+}
 
 const pullRequestStore = createStore<Record<string, PullRequestDetails>>(() => ({}))
 

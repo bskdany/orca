@@ -84,7 +84,7 @@ function WorkItemRow({
       <WorkItemDot item={item} />
       <span className="min-w-0 flex-1 truncate text-foreground/80">
         {item.kind === 'pr'
-          ? (item.title ?? `PR #${item.number}`)
+          ? (item.title ?? t('workspace.agentWork.pullRequest', 'Pull request'))
           : item.kind === 'question'
             ? item.text
             : item.title}
@@ -199,7 +199,9 @@ export function AgentWorkTree({
             <span className="inline-flex size-3 shrink-0" />
             {showMore
               ? t('workspace.agentWork.fewer', 'Show fewer')
-              : t('workspace.agentWork.moreCount', '+{{count}} more', { count: more.length })}
+              : t('workspace.agentWork.moreCount', '+{{count}} more', {
+                  count: more.length
+                })}
           </FoldButton>
         </>
       ) : null}
