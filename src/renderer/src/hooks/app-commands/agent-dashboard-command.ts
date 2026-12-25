@@ -16,7 +16,10 @@ export function toggleAgentDashboardFromShortcut(
   },
   openPopout: () => void
 ): void {
-  if (state.activeView === 'settings') {
+  if (
+    state.activeView === 'settings' ||
+    state.settings?.experimentalAgentDashboardPopout !== true
+  ) {
     return
   }
   if (resolveAgentDashboardMode(state.settings) === 'popout') {

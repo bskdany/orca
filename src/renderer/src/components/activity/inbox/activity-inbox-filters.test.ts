@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentPaneThread } from '../threads/activity-thread-types'
 import type { ActivityInboxEntry } from './activity-inbox-entries'
 import {
+  filterActivityInboxEntries,
   matchesActivityInboxSearch,
   matchesActivityInboxStatusFilter
 } from './activity-inbox-filters'
@@ -40,6 +41,7 @@ function makeAgentEntry(
         }
       : {})
   }
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a partial fixture holding only the fields the filters read.
   const thread = {
     paneKey: 'tab-1:leaf-1',
     paneTitle: overrides.paneTitle ?? 'PR 55196 stable QA lead',
@@ -72,7 +74,8 @@ function makeAgentEntry(
     read: overrides.read ?? false,
     ...(overrides.todo ? { todo: true } : {}),
     bot: overrides.botName
-      ? ({ id: 'bot-1', hostId: 'local', name: overrides.botName } as NonNullable<
+      ? // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: partial test fixture holding only the fields the inbox filters read.
+        ({ id: 'bot-1', hostId: 'local', name: overrides.botName } as NonNullable<
           Extract<ActivityInboxEntry, { kind: 'agent' }>['bot']
         >)
       : null
@@ -108,6 +111,7 @@ describe('matchesActivityInboxStatusFilter', () => {
   })
 
   it('classifies bot items and access requests under attention', () => {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a partial fixture holding only the fields the filters read.
     const itemEntry = {
       kind: 'item',
       key: 'item:1',
@@ -116,6 +120,7 @@ describe('matchesActivityInboxStatusFilter', () => {
       bot: { id: 'bot-1', hostId: 'local', name: 'Eng - Jeff Dean' },
       item: { uid: 'u1', number: 42, title: 'Review PR #42', lastActivityAt: 1_000 }
     } as unknown as ActivityInboxEntry
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a partial fixture holding only the fields the filters read.
     const accessEntry = {
       kind: 'access',
       key: 'access:1',
@@ -154,5 +159,121 @@ describe('matchesActivityInboxSearch', () => {
     expect(matchesActivityInboxSearch(entry, 'mac-stable')).toBe(true)
     expect(matchesActivityInboxSearch(entry, 'qa bot')).toBe(true)
     expect(matchesActivityInboxSearch(entry, 'unrelated-term')).toBe(false)
+  })
+
+  it('finds a worktree whose stored (NFD) name is typed composed (NFC)', () => {
+    const nfdName = '한글폴더'.normalize('NFD')
+    const entry = makeAgentEntry({
+      displayName: nfdName,
+      branch: nfdName
+    })
+
+    expect(matchesActivityInboxSearch(entry, '한글폴더')).toBe(true)
+    expect(matchesActivityInboxSearch(entry, nfdName)).toBe(true)
+    expect(matchesActivityInboxSearch(entry, 'unrelated-term')).toBe(false)
+  })
+})
+
+function makeItemEntry(
+  key: string,
+  overrides: { read?: boolean; todo?: true; gone?: true } = {}
+): ActivityInboxEntry {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a partial fixture holding only the fields the filters read.
+  return {
+    kind: 'item',
+    key,
+    at: 1_000,
+    read: overrides.read ?? false,
+    ...(overrides.todo ? { todo: true } : {}),
+    ...(overrides.gone ? { gone: true } : {}),
+    bot: { id: 'bot-1', hostId: 'local', name: 'Seeded bot' },
+    item: { uid: key, number: 7, title: 'Seeded item', lastActivityAt: 1_000 }
+  } as unknown as ActivityInboxEntry
+}
+
+function makeAccessEntry(overrides: { gone?: true } = {}): ActivityInboxEntry {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a partial fixture holding only the fields the filters read.
+  return {
+    kind: 'access',
+    key: 'access:1',
+    at: 1_000,
+    bot: null,
+    ...(overrides.gone ? { gone: true } : {}),
+    request: {
+      hostId: 'local',
+      requestId: 'r1',
+      botId: 'bot-1',
+      source: 'slack',
+      createdAt: 1_000,
+      expiresAt: 2_000,
+      requester: { name: 'Seeded requester', handle: 'seeded' }
+    }
+  } as unknown as ActivityInboxEntry
+}
+
+const unreadsOnly = (
+  entries: readonly ActivityInboxEntry[],
+  popoverItemKey: string | null = null
+): string[] =>
+  filterActivityInboxEntries(entries, {
+    unreadsOnly: true,
+    popoverItemKey,
+    statusFilter: 'all',
+    searchQuery: ''
+  }).map((entry) => entry.key)
+
+describe('filterActivityInboxEntries', () => {
+  it('filters read Needs you items and outcomes while preserving unmarkable to-dos', () => {
+    const entries = [
+      makeItemEntry('item:unread'),
+      makeItemEntry('item:read', { read: true }),
+      makeItemEntry('item:legacy', { read: true, todo: true }),
+      makeAgentEntry({ state: 'done', read: true }),
+      makeAccessEntry()
+    ]
+    expect(unreadsOnly(entries)).toEqual(['item:unread', 'item:legacy', 'access:1'])
+  })
+
+  it('releases read items as the popover switches and closes', () => {
+    const entries = [
+      makeItemEntry('item:a', { read: true }),
+      makeItemEntry('item:b', { read: true })
+    ]
+    expect(unreadsOnly(entries, 'item:a')).toEqual(['item:a'])
+    expect(unreadsOnly(entries, 'item:b')).toEqual(['item:b'])
+    expect(unreadsOnly(entries)).toEqual([])
+  })
+
+  it('keeps a blocked agent and an unread outcome under Unreads', () => {
+    const blocked = {
+      ...makeAgentEntry({ state: 'blocked', ask: true, todo: true, read: true }),
+      key: 'agent:blocked'
+    }
+    const outcome = { ...makeAgentEntry({ state: 'done' }), key: 'agent:outcome' }
+    expect(unreadsOnly([blocked, outcome])).toEqual(['agent:blocked', 'agent:outcome'])
+  })
+
+  it('drops a gone row under Unreads unless it anchors the open popover', () => {
+    const goneItem = makeItemEntry('item:gone', { read: true, gone: true })
+    const goneUnread = makeItemEntry('item:gone-unread', { gone: true })
+    const goneAccess = makeAccessEntry({ gone: true })
+    expect(unreadsOnly([goneItem, goneUnread, goneAccess])).toEqual([])
+    expect(unreadsOnly([goneItem, goneUnread], 'item:gone')).toEqual(['item:gone'])
+  })
+
+  it('lists everything with Unreads off', () => {
+    const entries = [
+      makeItemEntry('item:read', { read: true }),
+      makeItemEntry('item:gone', { read: true, gone: true }),
+      makeAgentEntry({ state: 'done', read: true })
+    ]
+    expect(
+      filterActivityInboxEntries(entries, {
+        unreadsOnly: false,
+        popoverItemKey: null,
+        statusFilter: 'all',
+        searchQuery: ''
+      })
+    ).toHaveLength(3)
   })
 })

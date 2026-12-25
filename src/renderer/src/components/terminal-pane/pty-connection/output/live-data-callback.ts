@@ -9,12 +9,61 @@ import { isDropSentinelMeta } from '../../pty-transport/delivery/terminal-stream
 
 import { shouldWritePtyOutputForeground } from './foreground-output-visibility'
 import { hasHiddenGraphicsOutputGap } from './hidden-graphics-delivery'
-import { salvageDiscardedDeliveryQueries } from './hidden-startup-renderer-query-write'
+import {
+  salvageDiscardedDeliveryQueries,
+  type HiddenStartupRendererQueryWrite
+} from './hidden-startup-renderer-query-write'
 import { registerE2eTerminalPtyDataInjection } from '../instrumentation/e2e-terminal-pty-harness'
 
 import type { ConnectPanePtySession } from '../connect-pane-pty-session'
+import type {
+  PaneStreamAdmission,
+  PaneSessionBase,
+  HiddenRestoreProgress
+} from '../pane-session-field-groups'
+import type { PaneCapabilityReplies } from '../emulation/pane-capability-replies'
+import type { HiddenOutputRestoreChunk } from '../output-restore/hidden-output-restore-chunk'
 
-export function bindLiveDataCallback(session: ConnectPanePtySession): void {
+export type LiveDataCallback = {
+  unregisterE2ePtyDataInjection: () => void
+  dataCallback: (data: string, meta?: PtyDataMeta, streamGeneration?: number) => void
+}
+
+type LiveDataCallbackSession = PaneSessionBase &
+  PaneStreamAdmission &
+  HiddenRestoreProgress &
+  HiddenStartupRendererQueryWrite &
+  LiveDataCallback &
+  PaneCapabilityReplies &
+  HiddenOutputRestoreChunk &
+  Pick<
+    ConnectPanePtySession,
+    | 'admitRecoveryBytes'
+    | 'deferredReattachLiveData'
+    | 'hasReceivedPtyOutput'
+    | 'agentCompletionCoordinator'
+    | 'observeStartupDraftPasteReadiness'
+    | 'resetHiddenOutputRestoreIfPtyChanged'
+    | 'observeLiveMode2031Chunk'
+    | 'isForegroundRestoreBackpressureContext'
+    | 'noteHiddenOutputRestoreFloodBackpressure'
+    | 'markHiddenOutputRestoreAfterGap'
+    | 'mainSideEffectAuthority'
+    | 'observeTerminalGitHubPRLink'
+    | 'commandLifecycle'
+    | 'commandCodeOutputStatusDetector'
+    | 'codexBackfillErrorDetector'
+    | 'reportError'
+    | 'syncHiddenRendererPtyDelivery'
+    | 'clearRestoredSnapshotBaseline'
+    | 'observeRendererOrderedSeqRegression'
+    | 'getHiddenRendererDataAfterOrderedSeq'
+    | 'schedulePendingStartupCommandDelivery'
+    | 'shouldAnswerPaneOscColorQueries'
+    | 'requestHiddenOutputRestoreIfNeeded'
+  >
+
+export function bindLiveDataCallback(session: LiveDataCallbackSession): void {
   session.dataCallback = (
     data: string,
     meta?: PtyDataMeta,
@@ -86,7 +135,6 @@ export function bindLiveDataCallback(session: ConnectPanePtySession): void {
         return
       }
     }
-    session.respondToTerminalPixelSizeQueries(data)
     observeTerminalBracketedPasteModeOutput(session.pane.terminal, data)
     // Why: under main side-effect authority these facts arrive via pty:sideEffect; byte-scanning here would double-fire. Remote PTYs / kill-switch-off keep this path.
     if (!session.mainSideEffectAuthority) {
@@ -129,6 +177,8 @@ export function bindLiveDataCallback(session: ConnectPanePtySession): void {
         session.markHiddenOutputRestoreAfterGap(ptyId, streamGeneration)
         if (!foreground && hasHiddenGraphicsOutputGap(session.transport, ptyId)) {
           salvageDiscardedDeliveryQueries(session, ptyId, data, meta)
+        } else {
+          session.respondToDiscardedPixelSizeQueries(data)
         }
         if (restoreWasInFlight) {
           session.hiddenOutputRestoreFreshSnapshotNeeded = true
@@ -166,14 +216,23 @@ export function bindLiveDataCallback(session: ConnectPanePtySession): void {
       session.markHiddenOutputRestoreAfterGap(ptyId, streamGeneration)
       if (hasHiddenGraphicsOutputGap(session.transport, ptyId)) {
         salvageDiscardedDeliveryQueries(session, ptyId, rendererData, rendererMeta)
+      } else {
+        session.respondToDiscardedPixelSizeQueries(rendererData)
       }
       session.schedulePendingStartupCommandDelivery()
       return
     }
-    if (!foreground && orderedRendererData.length === 0) {
-      session.recordRendererOrderedSeq(rendererMeta)
-      session.schedulePendingStartupCommandDelivery()
-      return
+    if (!foreground) {
+      if (orderedRendererData.length < rendererData.length) {
+        session.respondToDiscardedPixelSizeQueries(
+          rendererData.slice(0, rendererData.length - orderedRendererData.length)
+        )
+      }
+      if (orderedRendererData.length === 0) {
+        session.recordRendererOrderedSeq(rendererMeta)
+        session.schedulePendingStartupCommandDelivery()
+        return
+      }
     }
     // Keep source order aligned with sibling producers; xterm's async write buffer made the old inversion latent.
     if (pendingForegroundQuery?.oscColorQueryData && session.shouldAnswerPaneOscColorQueries()) {
@@ -219,9 +278,12 @@ export function bindLiveDataCallback(session: ConnectPanePtySession): void {
             : { ...rendererMeta, midEscape: 'unknown' }
         )
         session.requestHiddenOutputRestoreIfNeeded()
-      } else if (session.hiddenOutputRestoreInFlight) {
-        session.hiddenOutputRestoreNeeded = true
-        session.hiddenOutputRestoreFreshSnapshotNeeded = true
+      } else {
+        session.respondToDiscardedPixelSizeQueries(orderedRendererData)
+        if (session.hiddenOutputRestoreInFlight) {
+          session.hiddenOutputRestoreNeeded = true
+          session.hiddenOutputRestoreFreshSnapshotNeeded = true
+        }
       }
       // Why: hidden chunks with a restore already latched are dropped; the reveal snapshot covers their bytes.
     } else {

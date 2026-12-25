@@ -6,11 +6,33 @@ import { RESET_AFTER_BYTE_GAP } from '../../../../../../shared/terminal/protocol
 import { registerPtyModelRestoreNeededHandler } from '../../pty-transport/delivery/pty-model-restore-channel'
 import type { PtyModelRestoreNeededEvent } from '../../../../../../shared/terminal/replay/pty-model-restore-marker'
 import type { ConnectPanePtySession } from '../connect-pane-pty-session'
+import type { HiddenUnhideSnapshotCoverageSession } from '../output-restore/hidden-unhide-snapshot-coverage'
+import {
+  replayHiddenOutputTail,
+  type HiddenOutputTailReplaySession
+} from '../output-restore/hidden-output-tail-replay'
 import { retainsHiddenGraphics } from './hidden-graphics-delivery'
 import { shouldWritePtyOutputForeground } from './foreground-output-visibility'
 
+export type ModelRestoreNeededSubscription = {
+  modelRestoreSubscribedPtyId: string | null
+  unregisterModelRestoreNeeded: (() => void) | null
+}
+
+export type ModelRestoreNeededSubscriptionSession = HiddenOutputTailReplaySession &
+  HiddenUnhideSnapshotCoverageSession &
+  ModelRestoreNeededSubscription &
+  Pick<
+    ConnectPanePtySession,
+    | 'hiddenOutputRestoreLatestDropEpisode'
+    | 'hiddenOutputRestoreDisclosedGap'
+    | 'writePtyOutputToXterm'
+    | 'markHiddenOutputRestoreAfterGap'
+    | 'agentCompletionCoordinator'
+  >
+
 export function bindModelRestoreNeededSubscription(
-  session: ConnectPanePtySession
+  session: ModelRestoreNeededSubscriptionSession
 ): (ptyId: string | null) => void {
   function handleModelRestoreNeededMarker(event: PtyModelRestoreNeededEvent): void {
     if (
@@ -56,6 +78,15 @@ export function bindModelRestoreNeededSubscription(
     recordTerminalFreezeBreadcrumb('restore-marker', {
       id: redactPtyIdForDiagnostics(session.transport.getPtyId() ?? '')
     })
+    // No byte was lost when xterm continues exactly where the tail starts, so skip the gap reset and the snapshot.
+    if (
+      event.reason === 'unhide' &&
+      episode !== null &&
+      event.hiddenTail &&
+      replayHiddenOutputTail(session, event.id, episode, event.hiddenTail)
+    ) {
+      return
+    }
     // Why: dropped bytes invalidate cross-chunk carry — a partial OSC-9999 prefix spanning the gap would corrupt the next live chunk.
     session.transport.resetCrossChunkParserState?.()
     // Why gated (rc.7.perf loop): on a visible pane these markers come from our own restore starving ACKs; re-arming per marker kept the fetch loop alive all flood, so defer to one post-flood repaint.

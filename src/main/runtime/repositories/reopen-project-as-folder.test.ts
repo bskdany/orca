@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { hostWorktreeTarget } from '../../../shared/worktree/host-qualified-identity'
 import { gitExecFileAsync } from '../../git/command-runner/git-exec-file'
 import { addLocalRepoFromPath } from '../../ipc/repos/local-repo-registration'
@@ -14,12 +14,21 @@ import {
 } from '../../persistence/persistence-test-harness'
 import { dropWorkspacesTheListingInvalidates } from '../../persistence/restoring-sessions/invalid-workspace-layout-purge'
 import { OrcaRuntimeService } from '../orca-runtime'
+import { committingSpawn } from '../terminal/layout/bind-first-pane.test-fixture'
 import type { RpcRequest } from '../rpc/core'
 import { RpcDispatcher } from '../rpc/dispatcher'
 import { FILE_METHODS } from '../rpc/methods/files/files'
 import { REPO_METHODS } from '../rpc/methods/projects/repo'
 import { TERMINAL_METHODS } from '../rpc/methods/terminal/terminal'
 import { WORKTREE_CATALOG_METHODS } from '../rpc/methods/workspaces/worktree-catalog-methods'
+
+// The background GitHub probe would still be loading its modules when the test ends.
+vi.mock('./runtime-repository-fork-backfill', () => ({
+  RuntimeRepositoryForkBackfill: class {
+    enqueue = async () => {}
+    resolve = async () => false
+  }
+}))
 
 let sandbox: string
 
@@ -133,10 +142,10 @@ it.each(['desktop', 'runtime'])(
 
     const spawnedAt: (string | undefined)[] = []
     runtime.setPtyController({
-      spawn: async ({ cwd }) => {
+      spawn: committingSpawn(runtime, async ({ cwd }) => {
         spawnedAt.push(cwd)
         return { id: 'reopened-terminal' }
-      },
+      }),
       write: () => true,
       kill: () => true,
       getForegroundProcess: async () => null

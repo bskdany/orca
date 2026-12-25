@@ -5,6 +5,10 @@ import type {
   EscalationRetryConditions,
   MailPointerRepointScheduler
 } from './mail-pointer-repoint-scheduler'
+import {
+  offerMailToAnyAgent,
+  offerRestoredMailOnlyToRunningAgent
+} from '../structured-pointer/restored-mail-admission'
 import type {
   OrchestrationMailboxOwner,
   OrchestrationMailboxTerminal,
@@ -33,7 +37,6 @@ type NotificationCoordinatorDependencies<TWaiter extends OrchestrationMessageWai
   notifyMessageArrived: (handle: string, type: string, escalationId?: string) => void
   /** Waiters resolved together share one wake, so they share the batch the first one takes. */
   resolveMessageWaiters: (waiters: readonly TWaiter[]) => void
-  cancelRestoredRedrive?: (handle: string) => void
   repointScheduler?: MailPointerRepointScheduler
 }
 
@@ -43,22 +46,22 @@ export class OrchestrationMailboxNotificationCoordinator<
   constructor(private readonly deps: NotificationCoordinatorDependencies<TWaiter>) {}
 
   deliverForHandle(handle: string, reservedTypes?: ReadonlySet<string>): void {
-    this.deps.cancelRestoredRedrive?.(handle)
+    offerMailToAnyAgent(handle)
     if (this.deps.structuredPointerDelivery?.deliverForHandle(handle, reservedTypes)) {
       return
     }
     this.deps.pointerDelivery.deliverForHandle(handle, reservedTypes)
   }
 
-  /** Mail restored across a restart, offered only to a chat whose agent already runs. */
-  deliverRestoredForHandle(handle: string): Promise<void> {
-    const delivery = this.deps.structuredPointerDelivery
-    if (!delivery) {
-      return Promise.resolve()
+  /** Mail restored across a restart, offered only to a chat whose agent already runs, unless an
+   *  ordinary delivery has taken it since. */
+  deliverRestoredForHandle(handle: string, ordinary = false): Promise<void> {
+    if (!ordinary) {
+      offerRestoredMailOnlyToRunningAgent(handle)
     }
-    return new Promise<void>((resolve) => {
-      delivery.deliverForHandle(handle, undefined, resolve, { runningAgentOnly: true })
-    })
+    return (
+      this.deps.structuredPointerDelivery?.deliverRestoredForHandle(handle) ?? Promise.resolve()
+    )
   }
 
   deliverForTerminal(
@@ -211,7 +214,7 @@ export class OrchestrationMailboxNotificationCoordinator<
         return false
       }
       if (typeof custody === 'object') {
-        this.deps.cancelRestoredRedrive?.(mailbox)
+        offerMailToAnyAgent(mailbox)
         return (await delivery?.retryEscalation(db, message, custody)) ?? false
       }
       return custody === 'unverifiable'
@@ -248,6 +251,7 @@ export class OrchestrationMailboxNotificationCoordinator<
 
   /** Also called when PTY records are pruned without an exit callback. */
   forgetReleasedPointerPty(ptyId: string): void {
+    this.deps.pointerDelivery.holds.forgetPty(ptyId)
     try {
       this.deps.getDb()?.forgetReleasedPointerPty(ptyId)
     } catch {

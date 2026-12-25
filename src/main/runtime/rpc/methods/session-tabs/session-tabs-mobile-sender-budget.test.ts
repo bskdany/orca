@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   MOBILE_BRIDGE_MAX_FRAME_BYTES,
-  MOBILE_BRIDGE_MAX_REPLY_BYTES
+  MOBILE_BRIDGE_MAX_REPLY_BYTES,
+  MOBILE_BRIDGE_STREAM_EVENT_PAYLOAD_BUDGET_BYTES
 } from '../../../../../shared/mobile-bridge/mobile-bridge-frame-bytes'
 import type {
   AgentSenderAssociation,
@@ -27,7 +28,6 @@ import { SESSION_TAB_METHODS } from './session-tabs'
 import { subscribeSessionTabsInventory } from './session-tabs-inventory'
 import {
   budgetSenderSnapshots,
-  MOBILE_SESSION_TABS_STREAM_FRAME_BUDGET_BYTES,
   stripAgentSenderAssociations
 } from './session-tabs-mobile-sender-budget'
 
@@ -163,6 +163,13 @@ class BudgetTestRuntime extends OrcaRuntimeService {
   constructor(initial: RuntimeMobileSessionTabsResult[]) {
     super()
     this.currentSnapshots = initial
+    vi.spyOn(this.sessionTabsInventory, 'supportsAuthority').mockReturnValue(false)
+    vi.spyOn(this.sessionTabsInventory, 'listAllWithChangeSequence').mockImplementation(
+      async () => ({ snapshots: this.currentSnapshots, changeSequence: this.sequence })
+    )
+    vi.spyOn(this.sessionTabsInventory, 'listAll').mockImplementation(
+      async () => this.currentSnapshots
+    )
   }
 
   override async listMobileSessionTabs(): Promise<RuntimeMobileSessionTabsResult> {
@@ -194,24 +201,6 @@ class BudgetTestRuntime extends OrcaRuntimeService {
     return () => {
       this.listener = undefined
     }
-  }
-
-  override supportsAuthoritativeSessionTabsInventory(): boolean {
-    return false
-  }
-
-  override async listAllMobileSessionTabsWithChangeSequence(): Promise<{
-    snapshots: RuntimeMobileSessionTabsResult[]
-    changeSequence: number
-  }> {
-    return {
-      snapshots: this.currentSnapshots,
-      changeSequence: this.sequence
-    }
-  }
-
-  override async listAllMobileSessionTabs(): Promise<RuntimeMobileSessionTabsResult[]> {
-    return this.currentSnapshots
   }
 
   setCurrent(next: RuntimeMobileSessionTabsResult): void {
@@ -555,6 +544,7 @@ describe('mobile session.tabs agentSenderAssociations frame budget', () => {
     const oversizedMethod = defineMethod({
       name: 'worktree.list',
       permission: 'workspace',
+      share: 'not-shared',
       params: null,
       handler: async () => ({ blob: 'x'.repeat(4.5 * 1024 * 1024) })
     })
@@ -707,7 +697,7 @@ describe('mobile session.tabs agentSenderAssociations frame budget', () => {
       tabs: [{ ...termTab, title: '' }]
     }
     const padLength =
-      MOBILE_SESSION_TABS_STREAM_FRAME_BUDGET_BYTES -
+      MOBILE_BRIDGE_STREAM_EVENT_PAYLOAD_BUDGET_BYTES -
       Buffer.byteLength(JSON.stringify({ type: 'snapshot', ...bareEmpty }), 'utf8') -
       20
     const crowded: RuntimeMobileSessionTabsResult = {

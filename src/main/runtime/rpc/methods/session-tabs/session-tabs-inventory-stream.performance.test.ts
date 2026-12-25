@@ -6,7 +6,6 @@ import {
 } from '../../../../../shared/remote-runtime/protocol/session-tabs-runtime-capabilities'
 import type { RuntimeMobileSessionTabsSnapshot } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
-import type { PtyControllerInventory } from '../../../terminal/lifecycle/runtime-pty-controller-contract'
 import { OrcaRuntimeService } from '../../../orca-runtime'
 import { listSessionTabsInventory, subscribeSessionTabsInventory } from './session-tabs-inventory'
 import { SESSION_TABS_INVENTORY_COALESCE_INTERVAL_MS } from './session-tabs-inventory-coalescer'
@@ -74,14 +73,14 @@ class StreamingChatTabsRuntime extends OrcaRuntimeService {
     }
   }
 
-  protected override async refreshMobileSessionPtyInventory(): Promise<PtyControllerInventory> {
-    return {
+  protected readonly ptyInventory = vi
+    .spyOn(this.sessionPtyRecordsRefresh, 'refresh')
+    .mockResolvedValue({
       livePtyIds: new Set(),
       allLivePtyIds: new Set(),
       terminalIdentityByPtyId: new Map(),
       queriedHostIds: new Set([LOCAL_EXECUTION_HOST_ID])
-    }
-  }
+    })
 
   addChatTab(worktreeId: string, tabId: string, sessionId: string, title: string): void {
     const existing = this.mobileSessionTabsByWorktree.get(worktreeId)
@@ -266,10 +265,13 @@ describe('session.tabs.subscribeAll stream coalescing and delta scoping', () => 
 
       for (let token = 0; token < 50; token += 1) {
         const wt = `repo::/wt-${String(token % worktreeCount)}`
-        runtime.touchMobileSessionTabsForWorktree(wt, {
-          statusPaneKeys: [`chat:session-${String(token % worktreeCount)}-0`]
-        })
-        runtime.touchMobileSessionTabsForWorktree(wt, { terminalOnly: true })
+        runtime.touchSessionTabList(
+          { workspaceId: wt, holder: undefined },
+          {
+            statusPaneKeys: [`chat:session-${String(token % worktreeCount)}-0`]
+          }
+        )
+        runtime.touchSessionTabList({ workspaceId: wt, holder: undefined }, { terminalOnly: true })
         await vi.advanceTimersByTimeAsync(10)
       }
       runtime.flushCoalescer()
@@ -336,9 +338,12 @@ describe('session.tabs.subscribeAll stream coalescing and delta scoping', () => 
       const projectSpy = vi.spyOn(agentSessionProjection, 'projectAgentSessionTabsSnapshot')
 
       for (let tick = 0; tick < 20; tick += 1) {
-        runtime.touchMobileSessionTabsForWorktree('repo::/wt-0', {
-          statusPaneKeys: ['chat:session-0-0']
-        })
+        runtime.touchSessionTabList(
+          { workspaceId: 'repo::/wt-0', holder: undefined },
+          {
+            statusPaneKeys: ['chat:session-0-0']
+          }
+        )
         runtime.flushCoalescer()
         await runtime.drainDeliveries()
       }
@@ -438,10 +443,12 @@ describe('session.tabs.subscribeAll stream coalescing and delta scoping', () => 
     // Part 1: census captures v1 while v2 (second chat) arrives before census completes.
     let releaseCensus: (() => void) | undefined
     const censusCaptured = new Promise<void>((resolve) => {
-      const original = runtime.listAllMobileSessionTabsInventoryWithChangeSequence.bind(runtime)
+      const original = runtime.sessionTabsInventory.listInventoryWithChangeSequence.bind(
+        runtime.sessionTabsInventory
+      )
       vi.spyOn(
-        runtime,
-        'listAllMobileSessionTabsInventoryWithChangeSequence'
+        runtime.sessionTabsInventory,
+        'listInventoryWithChangeSequence'
       ).mockImplementationOnce(async (pairedDeviceId, signal) => {
         const captured = await original(pairedDeviceId, signal)
         resolve()
@@ -561,7 +568,10 @@ describe('session.tabs.subscribeAll stream coalescing and delta scoping', () => 
 
     // PTY title becomes B; concurrent listAll pays owed version and returns B v2 before stream flush.
     runtime.ptyTitleOverrideByTabId.set('term-0-0', 'Project B')
-    runtime.touchMobileSessionTabsForWorktree('repo::/wt-0', { terminalOnly: true })
+    runtime.touchSessionTabList(
+      { workspaceId: 'repo::/wt-0', holder: undefined },
+      { terminalOnly: true }
+    )
     const refreshed = await listSessionTabsInventory(pairedContext)
     expect(refreshed.snapshots[0]?.snapshotVersion).toBe(2)
     expect(refreshed.snapshots[0]?.tabs.find((tab) => tab.id === 'term-0-0')?.title).toBe(
@@ -570,7 +580,10 @@ describe('session.tabs.subscribeAll stream coalescing and delta scoping', () => 
 
     // PTY title reverts to A before notification flush: full-scope stream emits A v3 so paired client recovers.
     runtime.ptyTitleOverrideByTabId.set('term-0-0', 'Project A')
-    runtime.touchMobileSessionTabsForWorktree('repo::/wt-0', { terminalOnly: true })
+    runtime.touchSessionTabList(
+      { workspaceId: 'repo::/wt-0', holder: undefined },
+      { terminalOnly: true }
+    )
     runtime.flushCoalescer()
     await runtime.drainDeliveries()
     await vi.advanceTimersByTimeAsync(SESSION_TABS_INVENTORY_COALESCE_INTERVAL_MS)
@@ -613,10 +626,12 @@ describe('session.tabs.subscribeAll stream coalescing and delta scoping', () => 
 
       let releaseCensus: (() => void) | undefined
       const censusCaptured = new Promise<void>((resolve) => {
-        const original = runtime.listAllMobileSessionTabsInventoryWithChangeSequence.bind(runtime)
+        const original = runtime.sessionTabsInventory.listInventoryWithChangeSequence.bind(
+          runtime.sessionTabsInventory
+        )
         vi.spyOn(
-          runtime,
-          'listAllMobileSessionTabsInventoryWithChangeSequence'
+          runtime.sessionTabsInventory,
+          'listInventoryWithChangeSequence'
         ).mockImplementationOnce(async (pairedDeviceId, signal) => {
           const captured = await original(pairedDeviceId, signal)
           resolve()
@@ -642,9 +657,12 @@ describe('session.tabs.subscribeAll stream coalescing and delta scoping', () => 
 
       // Status + PTY update overtakes initial census while mobile is subscribed.
       runtime.ptyTitleOverrideByTabId.set('term-0-0', 'Busy Shell')
-      runtime.touchMobileSessionTabsForWorktree('repo::/wt-0', {
-        statusPaneKeys: ['chat:session-0-0']
-      })
+      runtime.touchSessionTabList(
+        { workspaceId: 'repo::/wt-0', holder: undefined },
+        {
+          statusPaneKeys: ['chat:session-0-0']
+        }
+      )
       runtime.flushCoalescer()
       await runtime.drainDeliveries()
       releaseCensus?.()
@@ -656,10 +674,16 @@ describe('session.tabs.subscribeAll stream coalescing and delta scoping', () => 
 
       const projectSpy = vi.spyOn(agentSessionProjection, 'projectAgentSessionTabsSnapshot')
       for (let tick = 0; tick < 20; tick += 1) {
-        runtime.touchMobileSessionTabsForWorktree('repo::/wt-0', {
-          statusPaneKeys: ['chat:session-0-0']
-        })
-        runtime.touchMobileSessionTabsForWorktree('repo::/wt-0', { terminalOnly: true })
+        runtime.touchSessionTabList(
+          { workspaceId: 'repo::/wt-0', holder: undefined },
+          {
+            statusPaneKeys: ['chat:session-0-0']
+          }
+        )
+        runtime.touchSessionTabList(
+          { workspaceId: 'repo::/wt-0', holder: undefined },
+          { terminalOnly: true }
+        )
         runtime.flushCoalescer()
         await runtime.drainDeliveries()
       }
