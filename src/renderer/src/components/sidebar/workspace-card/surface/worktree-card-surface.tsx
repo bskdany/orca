@@ -15,7 +15,7 @@ import { DEFAULT_WORKSPACE_CARD_TEMPLATE } from '../template/default-workspace-c
 import { renderWorkspaceCardTemplate } from '../template/render-workspace-card-template'
 import { WorktreeCardTitleStatusProvider } from './worktree-card-title-status'
 import { WORKTREE_CARD_SURFACE_LEFT_INSET } from '../../worktree-list/rows/indentation'
-import { AgentAcknowledgeAll, AgentWorkTree } from './AgentWorkTree'
+import { AgentWorkTree } from './AgentWorkTree'
 
 let contentObserver: ResizeObserver | undefined
 
@@ -118,7 +118,7 @@ export function WorktreeCardSurface({ card }: { card: WorktreeCardController }):
     <div
       className={cn(
         WORKTREE_CARD_SURFACE_CLASS_NAME,
-        'group/agent-card flex flex-col',
+        'flex flex-col',
         // A bot's line is as tall as its chat's row.
         titleOnlyCard
           ? card.compactLine
@@ -182,7 +182,6 @@ export function WorktreeCardSurface({ card }: { card: WorktreeCardController }):
           </div>
         </div>
       )}
-      <AgentAcknowledgeAll worktree={worktree} />
       <div
         className="worktree-card-content"
         onTransitionRun={trackGridTransition}

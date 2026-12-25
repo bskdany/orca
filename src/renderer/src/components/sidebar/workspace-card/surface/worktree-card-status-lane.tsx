@@ -7,8 +7,6 @@ import { WorktreeCardStatusSlot } from './WorktreeCardStatusSlot'
 import { useWorktreeActivityStatus } from '../activity/use-worktree-activity-status'
 import type { WorktreeCardController } from '../controller/use-worktree-card-controller'
 import { useWorktreeCardLineageLaneStatus } from './worktree-card-title-status'
-import { agentRowDot, type AgentRowDot } from './agent-work-items'
-import { useAgentWorkItems } from './agent-work-item-sources'
 
 /** The card's leading status lane: activity, review and the unread toggle or dot. */
 export function WorktreeCardStatusLane({
@@ -23,7 +21,7 @@ export function WorktreeCardStatusLane({
   const reviewStale = useWslHostOffForRepo(card.repo)
   const lineageStatus = useWorktreeCardLineageLaneStatus()
   const activity = useWorktreeActivityStatus(card.worktree.id)
-  const dot = agentRowDot(card.worktree.workspaceStatus, activity, useAgentWorkItems(card.worktree))
+  const dot = agentRowDot(card.worktree.workspaceStatus, activity)
 
   if (isWindowMarker) {
     return (
@@ -75,4 +73,17 @@ const LANE_STATUS = {
   working: 'working',
   done: 'done',
   inactive: 'inactive'
-} as const satisfies Record<AgentRowDot, string>
+} as const
+
+type AgentRowDot = keyof typeof LANE_STATUS
+
+function agentRowDot(workspaceStatus: string | undefined, activity: string): AgentRowDot {
+  const working = activity === 'working' || activity === 'monitoring'
+  if (workspaceStatus === 'in-review') {
+    return working ? 'question-working' : 'question'
+  }
+  if (working) {
+    return 'working'
+  }
+  return workspaceStatus === 'completed' ? 'done' : 'inactive'
+}

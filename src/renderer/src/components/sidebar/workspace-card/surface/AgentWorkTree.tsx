@@ -1,165 +1,66 @@
-import React, { useState } from 'react'
-import { Check, CheckCheck } from 'lucide-react'
+import React, { useEffect, useSyncExternalStore } from 'react'
+import { useNow } from '@/lib/window-activity/use-now'
+import { loadGitHubLinkPreview } from '@/components/native-chat/links/previews/native-chat-github-link-preview'
 import { useTranslate } from '@/i18n/use-translate'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/class-names'
+import { STATE_TEXT_TONE } from '@/components/native-chat/tools/pull-requests/NativeChatOpenedPullRequestCard'
+import { getReadonlyWorkspaceAttachments } from '../../../../../../shared/workspace-attachments/workspace-attachments'
+import { parseGitHubIssueOrPRLink } from '../../../../../../shared/github/repositories/links'
+import type { GitHubWorkItem } from '../../../../../../shared/github/work-items/work-item-types'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../../../shared/worktree/types'
-import StatusIndicator from './StatusIndicator'
-import { useWorktreeActivityStatus } from '../activity/use-worktree-activity-status'
-import {
-  isAgentWorking,
-  isFinishedWorkItem,
-  splitWorkLines,
-  type AgentWorkItem
-} from './agent-work-items'
-import {
-  acknowledgeWorkItems,
-  useAgentWorkItems,
-  usePullRequestStateLoader
-} from './agent-work-item-sources'
 
-function WorkItemDot({ item }: { item: AgentWorkItem }): React.JSX.Element {
-  if (item.kind === 'pr' && item.state === 'open') {
-    return (
-      <span className="inline-flex size-3 shrink-0 items-center justify-center">
-        <span className="block size-2 rounded-full border-[1.5px] border-agent-working" />
-      </span>
-    )
-  }
-  const status =
-    item.kind === 'question'
-      ? 'failed'
-      : item.kind === 'now'
-        ? 'working'
-        : item.state === 'closed'
-          ? 'inactive'
-          : 'done'
-  return <StatusIndicator status={status} showTooltip={false} aria-hidden="true" />
+type PullRequestState = GitHubWorkItem['state']
+type PullRequestDetails = { state: PullRequestState; title: string; readAt: number }
+const OPEN_PR_REFRESH_MS = 5 * 60_000
+
+let pullRequests: Record<string, PullRequestDetails> = {}
+const listeners = new Set<() => void>()
+const subscribe = (fn: () => void): (() => void) => {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+const read = (): Record<string, PullRequestDetails> => pullRequests
+
+function remember(url: string, details: PullRequestDetails): void {
+  pullRequests = { ...pullRequests, [url]: details }
+  listeners.forEach((fn) => fn())
 }
 
-function AcknowledgeButton({
-  label,
-  onClick,
-  className,
-  children
-}: {
-  label: string
-  onClick: () => void
-  className: string
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          className={className}
-          onClick={(event) => {
-            event.stopPropagation()
-            onClick()
-          }}
-        >
-          {children}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="left">{label}</TooltipContent>
-    </Tooltip>
+function linkedPullRequests(worktree: Worktree): { url: string; number: number }[] {
+  return getReadonlyWorkspaceAttachments(worktree).flatMap((item) =>
+    item.provider === 'github' && item.type === 'pr' && item.url
+      ? [{ url: item.url, number: item.number }]
+      : []
   )
 }
 
-function WorkItemRow({
-  item,
-  onAcknowledge
-}: {
-  item: AgentWorkItem
-  onAcknowledge?: () => void
-}): React.JSX.Element {
-  const t = useTranslate()
-  return (
-    <div
-      className="group/work-item flex h-5 min-w-0 items-center gap-1.5 rounded-sm px-1 text-[11px] leading-none worktree-agent-row-hover"
-      data-agent-work-item={item.kind}
-    >
-      <WorkItemDot item={item} />
-      <span className="min-w-0 flex-1 truncate text-foreground/80">
-        {item.kind === 'pr'
-          ? (item.title ?? t('workspace.agentWork.pullRequest', 'Pull request'))
-          : item.kind === 'question'
-            ? item.text
-            : item.title}
-      </span>
-      {item.kind === 'pr' ? (
-        <span className="shrink-0 tabular-nums text-muted-foreground">#{item.number}</span>
-      ) : null}
-      {onAcknowledge ? (
-        <AcknowledgeButton
-          label={t('workspace.agentWork.acknowledge', 'Acknowledge')}
-          onClick={onAcknowledge}
-          className="hidden size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-worktree-sidebar-accent hover:text-foreground group-hover/work-item:inline-flex"
-        >
-          <Check className="size-3" />
-        </AcknowledgeButton>
-      ) : null}
-    </div>
-  )
-}
-
-function FoldButton({
-  expanded,
-  onToggle,
-  children
-}: {
-  expanded: boolean
-  onToggle: () => void
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      className="flex h-5 items-center gap-1.5 px-1 text-left text-[11px] leading-none text-muted-foreground/70 hover:text-muted-foreground"
-      aria-expanded={expanded}
-      onClick={(event) => {
-        event.stopPropagation()
-        onToggle()
-      }}
-    >
-      {children}
-    </button>
-  )
-}
-
-/** "Acknowledge all" on the agent's row, offered once the agent stops working. */
-export function AgentAcknowledgeAll({
-  worktree
-}: {
-  worktree: Worktree
-}): React.JSX.Element | null {
-  const t = useTranslate()
-  const activity = useWorktreeActivityStatus(worktree.id)
-  const finished = useAgentWorkItems(worktree).filter(
-    (item) => isFinishedWorkItem(item) && item.kind === 'pr' && !item.acknowledged
-  )
-  if (isAgentWorking(activity) || finished.length === 0) {
-    return null
-  }
-  return (
-    <AcknowledgeButton
-      label={t('workspace.agentWork.acknowledgeAll', 'Acknowledge all')}
-      onClick={() =>
-        acknowledgeWorkItems(
-          worktree.id,
-          finished.map((item) => item.id)
-        )
+function usePullRequestStates(worktree: Worktree, repo: Repo | undefined): void {
+  const now = useNow(OPEN_PR_REFRESH_MS)
+  const urls = linkedPullRequests(worktree)
+    .map((pr) => pr.url)
+    .join('\n')
+  useEffect(() => {
+    if (!repo) {
+      return
+    }
+    for (const url of urls.split('\n').filter(Boolean)) {
+      const held = pullRequests[url]
+      const link = parseGitHubIssueOrPRLink(url)
+      const settled = held && held.state !== 'open' && held.state !== 'draft'
+      if (!link || settled || (held && now - held.readAt < OPEN_PR_REFRESH_MS)) {
+        continue
       }
-      className="absolute top-1.5 right-1.5 z-10 hidden size-5 items-center justify-center rounded-sm bg-worktree-sidebar text-muted-foreground hover:bg-worktree-sidebar-accent hover:text-foreground group-hover/agent-card:inline-flex"
-    >
-      <CheckCheck className="size-3.5" />
-    </AcknowledgeButton>
-  )
+      void loadGitHubLinkPreview(repo, link).then((item) => {
+        if (item) {
+          remember(url, { state: item.state, title: item.title, readAt: Date.now() })
+        }
+      })
+    }
+  }, [repo, urls, now])
 }
 
-/** The agent's question, its PRs and one long-running helper under its row; finished PRs stay until acknowledged. */
+/** Every PR the agent made, under its row, with its GitHub state. */
 export function AgentWorkTree({
   worktree,
   repo,
@@ -170,61 +71,39 @@ export function AgentWorkTree({
   style?: React.CSSProperties
 }): React.JSX.Element | null {
   const t = useTranslate()
-  usePullRequestStateLoader(worktree, repo)
-  const items = useAgentWorkItems(worktree)
-  const [showMore, setShowMore] = useState(false)
-  const [showAcknowledged, setShowAcknowledged] = useState(false)
-  const { visible, more, acknowledged } = splitWorkLines(items)
-  if (visible.length === 0) {
+  usePullRequestStates(worktree, repo)
+  const details = useSyncExternalStore(subscribe, read)
+  const prs = linkedPullRequests(worktree)
+  if (prs.length === 0) {
     return null
   }
-  const row = (item: AgentWorkItem, acknowledgeable = true) => (
-    <WorkItemRow
-      key={item.id}
-      item={item}
-      onAcknowledge={
-        acknowledgeable && isFinishedWorkItem(item)
-          ? () => acknowledgeWorkItems(worktree.id, [item.id])
-          : undefined
-      }
-    />
-  )
+  const stateLabel: Record<PullRequestState, string> = {
+    open: t('workspace.agentWork.open', 'Open'),
+    draft: t('workspace.agentWork.draft', 'Draft'),
+    merged: t('workspace.agentWork.merged', 'Merged'),
+    closed: t('workspace.agentWork.closed', 'Closed')
+  }
   return (
     <div className="mt-0.5 mb-1 flex flex-col pl-7" style={style} data-agent-work-tree="">
-      {visible.map((item) => row(item))}
-      {more.length > 0 ? (
-        <>
-          {showMore ? more.map((item) => row(item)) : null}
-          <FoldButton expanded={showMore} onToggle={() => setShowMore((shown) => !shown)}>
-            <span className="inline-flex size-3 shrink-0" />
-            {showMore
-              ? t('workspace.agentWork.fewer', 'Show fewer')
-              : t('workspace.agentWork.moreCount', '+{{count}} more', {
-                  count: more.length
-                })}
-          </FoldButton>
-        </>
-      ) : null}
-      {acknowledged.length > 0 ? (
-        <>
-          <FoldButton
-            expanded={showAcknowledged}
-            onToggle={() => setShowAcknowledged((shown) => !shown)}
+      {prs.map((pr) => {
+        const known = details[pr.url]
+        return (
+          <div
+            key={pr.url}
+            className="flex h-5 min-w-0 items-center gap-1.5 px-1 text-[11px] leading-none"
           >
-            <span className="inline-flex size-3 shrink-0 items-center justify-center">
-              <Check className="size-3" />
+            <span className="min-w-0 flex-1 truncate text-foreground/80">
+              {known?.title ?? t('workspace.agentWork.pullRequest', 'Pull request')}
             </span>
-            {t('workspace.agentWork.acknowledgedCount', '{{count}} acknowledged', {
-              count: acknowledged.length
-            })}
-          </FoldButton>
-          {showAcknowledged ? (
-            <div className="flex flex-col opacity-50">
-              {acknowledged.map((item) => row(item, false))}
-            </div>
-          ) : null}
-        </>
-      ) : null}
+            <span className="shrink-0 tabular-nums text-muted-foreground">#{pr.number}</span>
+            {known ? (
+              <span className={cn('shrink-0', STATE_TEXT_TONE[known.state])}>
+                {stateLabel[known.state]}
+              </span>
+            ) : null}
+          </div>
+        )
+      })}
     </div>
   )
 }

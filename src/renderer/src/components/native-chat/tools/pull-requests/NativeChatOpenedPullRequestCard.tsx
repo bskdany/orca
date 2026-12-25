@@ -42,7 +42,7 @@ export const NativeChatPullRequestChangeContext = createContext<string | undefin
 const OPEN_PULL_REQUEST_REFRESH_MS = 60_000
 const MAX_REFRESH_MS = 15 * 60_000
 
-const STATE_TEXT_TONE: Record<GitHubWorkItem['state'], string> = {
+export const STATE_TEXT_TONE: Record<GitHubWorkItem['state'], string> = {
   open: 'text-emerald-600 dark:text-emerald-300',
   draft: 'text-chat-foreground-faint',
   merged: 'text-purple-600 dark:text-purple-300',
