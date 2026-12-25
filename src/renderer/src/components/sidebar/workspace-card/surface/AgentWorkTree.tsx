@@ -1,4 +1,6 @@
 import React, { useEffect, useSyncExternalStore } from 'react'
+import { GitPullRequest } from 'lucide-react'
+import { getReviewStateIcon } from '@/components/github/review-state-presentation'
 import { useNow } from '@/lib/window-activity/use-now'
 import { loadGitHubLinkPreview } from '@/components/native-chat/links/previews/native-chat-github-link-preview'
 import { useTranslate } from '@/i18n/use-translate'
@@ -77,30 +79,33 @@ export function AgentWorkTree({
   if (prs.length === 0) {
     return null
   }
-  const stateLabel: Record<PullRequestState, string> = {
-    open: t('workspace.agentWork.open', 'Open'),
-    draft: t('workspace.agentWork.draft', 'Draft'),
-    merged: t('workspace.agentWork.merged', 'Merged'),
-    closed: t('workspace.agentWork.closed', 'Closed')
-  }
   return (
     <div className="mt-0.5 mb-1 flex flex-col pl-7" style={style} data-agent-work-tree="">
       {prs.map((pr) => {
         const known = details[pr.url]
+        const Icon = (known && getReviewStateIcon(known.state)) || GitPullRequest
         return (
           <div
             key={pr.url}
             className="flex h-5 min-w-0 items-center gap-1.5 px-1 text-[11px] leading-none"
           >
-            <span className="min-w-0 flex-1 truncate text-foreground/80">
+            <Icon
+              className={cn(
+                'size-3 shrink-0',
+                known ? STATE_TEXT_TONE[known.state] : 'text-muted-foreground'
+              )}
+              aria-label={known?.state}
+            />
+            <a
+              href={pr.url}
+              target="_blank"
+              rel="noreferrer"
+              className="min-w-0 flex-1 truncate text-foreground/80 hover:text-foreground hover:underline"
+              onClick={(event) => event.stopPropagation()}
+            >
               {known?.title ?? t('workspace.agentWork.pullRequest', 'Pull request')}
-            </span>
+            </a>
             <span className="shrink-0 tabular-nums text-muted-foreground">#{pr.number}</span>
-            {known ? (
-              <span className={cn('shrink-0', STATE_TEXT_TONE[known.state])}>
-                {stateLabel[known.state]}
-              </span>
-            ) : null}
           </div>
         )
       })}
