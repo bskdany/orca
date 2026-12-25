@@ -67,7 +67,7 @@
               },
               "children": [
                 { "el": "LineProject", "when": "place.compactLine" },
-                { "el": "LineAgent", "when": "place.compactLine" },
+                { "el": "StatusLane", "when": "place.compactLine" },
                 {
                   "el": "RepoChip",
                   "when": "(!vars.newStyle || options.projectBadge != false) && (vars.pinnedRepo || vars.inlineRepo)",
@@ -302,7 +302,7 @@
     "children": [
       {
         "el": "StatusLane",
-        "when": "!vars.v2 && (options.show.status || vars.hasWindowMarker)",
+        "when": "!place.compactLine && (options.show.status || vars.hasWindowMarker)",
         "props": { "unreadAction": "=!place.affiliateList && !vars.newStyle" }
       },
       {
