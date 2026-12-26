@@ -28,8 +28,6 @@ export function isProjectOrPinnedSectionGroupKey(key: string): boolean {
   return /^pinned(?:$|:host:)/.test(key) || isProjectSectionGroupKey(key)
 }
 
-export const AGENT_PULL_REQUESTS_GROUP_KEY = 'agent-pull-requests'
-
 export const ALL_GROUP_KEY = 'all'
 
 export const OTHER_WINDOWS_GROUP_KEY = 'other-windows'
@@ -47,4 +45,9 @@ export function getLineageGroupKey(worktreeId: string): string {
 
 export function getWorktreeLineageGroupKey(worktree: Pick<Worktree, 'id' | 'hostId'>): string {
   return getLineageGroupKey(worktree.hostId ? getWorktreeHostIdentity(worktree) : worktree.id)
+}
+
+/** Present while the workspace's PR list is open, because the lists start collapsed. */
+export function getOpenPullRequestsGroupKey(worktree: Pick<Worktree, 'id' | 'hostId'>): string {
+  return `open-pull-requests:${getWorktreeHostIdentity(worktree)}`
 }
