@@ -78,7 +78,7 @@ export function AgentWorkTree({
   const collapsed = useAppStoreKey('collapsedGroups', (groups) =>
     groups.has(AGENT_PULL_REQUESTS_GROUP_KEY)
   )
-  usePullRequestStates(worktree, repo)
+  usePullRequestStates(worktree, collapsed ? undefined : repo)
   const details = useSyncExternalStore(subscribe, read)
   const prs = linkedPullRequests(worktree)
   if (collapsed || prs.length === 0) {
