@@ -12,9 +12,10 @@ export function AgentPullRequestsToggle(): React.JSX.Element {
   const collapsed = useAppStoreKey('collapsedGroups', (groups) =>
     groups.has(AGENT_PULL_REQUESTS_GROUP_KEY)
   )
+  const title = t('auto.components.TaskPage.backToPullRequests', 'Pull requests')
   const label = collapsed
-    ? t('workspace.agentWork.expandPullRequests', 'Show pull requests')
-    : t('workspace.agentWork.collapsePullRequests', 'Hide pull requests')
+    ? t('sidebar.projectsSection.expand', 'Expand {{title}}', { title })
+    : t('sidebar.projectsSection.collapse', 'Collapse {{title}}', { title })
   return (
     <Tooltip>
       <TooltipTrigger asChild>
