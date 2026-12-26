@@ -28,6 +28,8 @@ export function isProjectOrPinnedSectionGroupKey(key: string): boolean {
   return /^pinned(?:$|:host:)/.test(key) || isProjectSectionGroupKey(key)
 }
 
+export const AGENT_PULL_REQUESTS_GROUP_KEY = 'agent-pull-requests'
+
 export const ALL_GROUP_KEY = 'all'
 
 export const OTHER_WINDOWS_GROUP_KEY = 'other-windows'
