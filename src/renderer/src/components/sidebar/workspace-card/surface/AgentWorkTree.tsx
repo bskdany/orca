@@ -3,11 +3,13 @@ import { GitPullRequest } from 'lucide-react'
 import { getReviewStateIcon } from '@/components/github/review-state-presentation'
 import { useNow } from '@/lib/window-activity/use-now'
 import { loadGitHubLinkPreview } from '@/components/native-chat/links/previews/native-chat-github-link-preview'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import { STATE_TEXT_TONE } from '@/components/native-chat/tools/pull-requests/NativeChatOpenedPullRequestCard'
 import { getReadonlyWorkspaceAttachments } from '../../../../../../shared/workspace-attachments/workspace-attachments'
 import { parseGitHubIssueOrPRLink } from '../../../../../../shared/github/repositories/links'
+import { AGENT_PULL_REQUESTS_GROUP_KEY } from '../../../../../../shared/sidebar-list/sections/group-keys'
 import type { GitHubWorkItem } from '../../../../../../shared/github/work-items/work-item-types'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../../../shared/worktree/types'
@@ -73,10 +75,13 @@ export function AgentWorkTree({
   style?: React.CSSProperties
 }): React.JSX.Element | null {
   const t = useTranslate()
+  const collapsed = useAppStoreKey('collapsedGroups', (groups) =>
+    groups.has(AGENT_PULL_REQUESTS_GROUP_KEY)
+  )
   usePullRequestStates(worktree, repo)
   const details = useSyncExternalStore(subscribe, read)
   const prs = linkedPullRequests(worktree)
-  if (prs.length === 0) {
+  if (collapsed || prs.length === 0) {
     return null
   }
   return (
