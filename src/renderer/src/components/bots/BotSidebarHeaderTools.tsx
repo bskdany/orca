@@ -3,7 +3,6 @@ import { cn } from '@/lib/class-names'
 import { SIDEBAR_HEADER_REVEAL_ON_HOVER_CLASS } from '@/components/sidebar/sidebar-header-reveal'
 import type { HostedEntry } from '../../../../shared/bots/bot-sidebar-host-filter'
 import { BotSidebarOptionsMenu } from './BotSidebarOptionsMenu'
-import { AgentPullRequestsToggle } from './AgentPullRequestsToggle'
 import { BotSidebarSearchButton } from './BotSidebarSearch'
 
 /** The Bots header's options (shown on header hover, as in Projects) and search, which stays beside New. */
@@ -32,7 +31,6 @@ export function BotSidebarHeaderTools({
       >
         <BotSidebarOptionsMenu entries={entries} onMenuOpenChange={setOptionsMenuOpen} />
       </div>
-      <AgentPullRequestsToggle />
       {showSearch ? (
         <BotSidebarSearchButton
           open={searchOpen}

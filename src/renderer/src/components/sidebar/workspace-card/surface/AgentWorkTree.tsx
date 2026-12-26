@@ -3,13 +3,15 @@ import { GitPullRequest } from 'lucide-react'
 import { getReviewStateIcon } from '@/components/github/review-state-presentation'
 import { useNow } from '@/lib/window-activity/use-now'
 import { loadGitHubLinkPreview } from '@/components/native-chat/links/previews/native-chat-github-link-preview'
+import { BotFoldChevron } from '@/components/bots/BotFoldChevron'
+import { appStoreActions } from '@/store/actions'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import { STATE_TEXT_TONE } from '@/components/native-chat/tools/pull-requests/NativeChatOpenedPullRequestCard'
 import { getReadonlyWorkspaceAttachments } from '../../../../../../shared/workspace-attachments/workspace-attachments'
 import { parseGitHubIssueOrPRLink } from '../../../../../../shared/github/repositories/links'
-import { AGENT_PULL_REQUESTS_GROUP_KEY } from '../../../../../../shared/sidebar-list/sections/group-keys'
+import { getOpenPullRequestsGroupKey } from '../../../../../../shared/sidebar-list/sections/group-keys'
 import type { GitHubWorkItem } from '../../../../../../shared/github/work-items/work-item-types'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../../../shared/worktree/types'
@@ -75,18 +77,29 @@ export function AgentWorkTree({
   style?: React.CSSProperties
 }): React.JSX.Element | null {
   const t = useTranslate()
-  const collapsed = useAppStoreKey('collapsedGroups', (groups) =>
-    groups.has(AGENT_PULL_REQUESTS_GROUP_KEY)
-  )
-  usePullRequestStates(worktree, collapsed ? undefined : repo)
+  const groupKey = getOpenPullRequestsGroupKey(worktree)
+  const open = useAppStoreKey('collapsedGroups', (groups) => groups.has(groupKey))
+  usePullRequestStates(worktree, open ? repo : undefined)
   const details = useSyncExternalStore(subscribe, read)
   const prs = linkedPullRequests(worktree)
-  if (collapsed || prs.length === 0) {
+  if (prs.length === 0) {
     return null
   }
   return (
     <div className="mt-0.5 mb-1 flex flex-col pl-7" style={style} data-agent-work-tree="">
-      {prs.map((pr) => {
+      <button
+        type="button"
+        className="flex h-5 min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 text-[11px] leading-none text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        aria-expanded={open}
+        onClick={() => appStoreActions.toggleCollapsedGroup(groupKey)}
+      >
+        <BotFoldChevron open={open} className="size-3" />
+        <span className="min-w-0 truncate">
+          {t('auto.components.TaskPage.backToPullRequests', 'Pull requests')}
+        </span>
+        <span className="tabular-nums">{prs.length}</span>
+      </button>
+      {(open ? prs : []).map((pr) => {
         const known = details[pr.url]
         const Icon = (known && getReviewStateIcon(known.state)) || GitPullRequest
         return (
